@@ -57,6 +57,27 @@ async function drawn(win) {
   })`).catch(() => false);
 }
 
+// Where the notice opens (DIP) -> { x, y, width, height }. near: () => the game window's rect | null - given
+// (user 2026-11-28), the rule of the update window: on the game's monitor (its size limited by that work area),
+// centred on the game, a third down, kept inside that work area. Without one (the start-up ask comes before the game
+// is tracked), the middle of the primary monitor as before. Then clear of the overlays (avoid). scr: tests only.
+function placeNotice({ zoom = 1, near, avoid, scr = screen } = {}) {
+  const z = zoom > 0.3 && zoom < 4 ? zoom : 1;
+  let g = null;
+  try { g = near ? near() : null; } catch { g = null; }
+  if (!(g && [g.x, g.y, g.width, g.height].every(Number.isFinite) && g.width > 0 && g.height > 0)) g = null;
+  const a = (g ? scr.getDisplayMatching(g) : scr.getPrimaryDisplay()).workArea;
+  const w = Math.min(Math.round(560 * z), a.width - 40);
+  const h = Math.min(Math.round(700 * z), a.height - 40);
+  const want = g
+    ? { x: Math.round(Math.max(a.x + 10, Math.min(g.x + (g.width - w) / 2, a.x + a.width - w - 10))),
+      y: Math.round(Math.max(a.y + 10, Math.min(g.y + Math.max(10, (g.height - h) / 3), a.y + a.height - h - 10))), width: w, height: h }
+    : { x: Math.round(a.x + (a.width - w) / 2), y: Math.round(a.y + (a.height - h) / 2), width: w, height: h };
+  let rects = [];
+  try { rects = avoid ? avoid() : []; } catch { /* placed as wanted */ }
+  return clearOf(want, rects, a);
+}
+
 // -> Promise<true | false | 'rollback'>. mode: ask | guard | update | view (see notice.js).
 // dir: the folder holding notice.html - the program's own (src/; laid out with the shared notice.css / notice.js
 // first, viewDir) or a downloaded one (laid out already).
@@ -66,22 +87,17 @@ async function drawn(win) {
 // zoom: the overlay's text zoom (글자 작게/중간/크게), so the notice reads at the same size.
 // avoid: () => DIP rects - the overlays (this program's and the others') to open clear of (1.9.2 /
 // 1.6.2: it could open under them); it is kept above them with keepTop().
+// near: () => the game window's DIP rect | null - the notice opens over it (placeNotice).
 // seen: the edition the user agreed to before (cfg.notice), 0 = never - lower than this notice's, the page
 // marks what changed since and offers 달라진 점만 보기 (notice.js).
-function ask({ dir, title, mode = 'ask', iconDir, onShown, zoom = 1, avoid, seen = 0 }) {
+function ask({ dir, title, mode = 'ask', iconDir, onShown, zoom = 1, avoid, near, seen = 0 }) {
   if (open) { open.win.moveTop(); return open.promise; }
   const z = zoom > 0.3 && zoom < 4 ? zoom : 1;
-  const a = screen.getPrimaryDisplay().workArea;
-  const w = Math.min(Math.round(560 * z), a.width - 40);
-  const h = Math.min(Math.round(700 * z), a.height - 40);
   const icon = path.join(iconDir || dir, 'icon.png');
   const view = viewDir(dir);
-  const want = { x: Math.round(a.x + (a.width - w) / 2), y: Math.round(a.y + (a.height - h) / 2), width: w, height: h };
-  let rects = [];
-  try { rects = avoid ? avoid() : []; } catch { /* placed in the middle */ }
-  const at = clearOf(want, rects, a);
+  const at = placeNotice({ zoom: z, near, avoid });
   const win = new BrowserWindow({
-    width: w, height: h, x: at.x, y: at.y,
+    width: at.width, height: at.height, x: at.x, y: at.y,
     show: false, resizable: true, minimizable: false, maximizable: false, alwaysOnTop: true,
     title, backgroundColor: '#14171d', autoHideMenuBar: true, icon: fs.existsSync(icon) ? icon : undefined,
     webPreferences: { preload: path.join(__dirname, 'notice-preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: true },
@@ -134,4 +150,4 @@ function keepTop() {
   return true;
 }
 
-module.exports = { ask, noticeVersion, keepTop };
+module.exports = { ask, noticeVersion, keepTop, placeNotice };
