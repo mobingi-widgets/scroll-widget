@@ -16,8 +16,8 @@ function install() {
   const real = electron.BrowserWindow;
   const nativeVisible = (w) => { try { return !w.isDestroyed() && real.prototype.isVisible.call(w); } catch { return false; } };
   function pretend(win, shown) {
-    if (win.__pretend) return;
-    win.__pretend = true;
+    if (win.__demoPretend) return;       // (its own mark: a test harness underneath may have set up its own)
+    win.__demoPretend = true;
     const set = (on) => {
       if (win.isDestroyed()) return;
       const was = shown;
@@ -36,7 +36,9 @@ function install() {
   const Offscreen = { BrowserWindow: class extends real {
     constructor(opts = {}) {
       const wp = opts.webPreferences || {};
-      super({ ...opts, show: false, webPreferences: { ...wp, offscreen: { deviceScaleFactor: scale() } } });
+      // one asking for offscreen already keeps what it asked: it sizes its own pixels (ctxmenu.shot draws the menu at
+      // zoom x the screen's scale - at the screen's density on top of that it came out 1.5 times too large)
+      super({ ...opts, show: false, webPreferences: { ...wp, offscreen: wp.offscreen ? wp.offscreen : { deviceScaleFactor: scale() } } });
       pretend(this, opts.show !== false);
     }
   } }.BrowserWindow;

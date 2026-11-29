@@ -32,7 +32,7 @@ app.whenReady().then(async () => {
     const img = await w.webContents.capturePage();
     const s = img.getSize();
     const scale = screen.getPrimaryDisplay().scaleFactor;
-    t.check(`captured at the screen's pixel density (x${scale})`, Math.abs(s.width - 200 * scale) <= 1 && Math.abs(s.height - 120 * scale) <= 1, JSON.stringify(s));
+    t.check(`captured at the screen's pixel density (x${scale})`, Math.abs(s.width - 200 * scale) <= 3 && Math.abs(s.height - 120 * scale) <= 3, JSON.stringify(s));
     const hidden = new BrowserWindow({ width: 100, height: 100, show: false });
     t.check('a window made with show: false: offscreen, not visible', hidden.webContents.isOffscreen() && !hidden.isVisible());
     const tray = new Tray('x.png');

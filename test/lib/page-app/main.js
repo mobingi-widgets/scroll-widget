@@ -56,7 +56,8 @@ function pretend(win, shown) {
 const OffscreenWindow = { BrowserWindow: class extends electron.BrowserWindow {
   constructor(opts = {}) {
     const wp = opts.webPreferences || {};
-    super({ ...opts, show: false, webPreferences: { ...wp, offscreen: wp.offscreen !== false } });
+    // (an offscreen object - { deviceScaleFactor } from src/shared/offscreen.js - goes on as it is: still offscreen)
+    super({ ...opts, show: false, webPreferences: { ...wp, offscreen: wp.offscreen === false ? false : (wp.offscreen && typeof wp.offscreen === 'object' ? wp.offscreen : true) } });
     pretend(this, opts.show !== false);          // (made with show: true, the default: it "is" shown)
   }
 } }.BrowserWindow;

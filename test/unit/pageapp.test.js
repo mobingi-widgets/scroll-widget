@@ -71,6 +71,11 @@ const hidden = new BrowserWindow({ show: false, webPreferences: { offscreen: fal
 check('offscreen: false is kept (a sound check), still show: false, not "shown"', hidden.opts.webPreferences.offscreen === false && hidden.opts.show === false && !hidden.isVisible());
 hidden.show();
 check('...its show() does not reach it either', native.length === 0);
+const dense = new BrowserWindow({ webPreferences: { offscreen: { deviceScaleFactor: 2 } } });
+check('an offscreen object ({ deviceScaleFactor: 2 }) goes on as it is; still show: false', dense.opts.webPreferences.offscreen.deviceScaleFactor === 2 && dense.opts.show === false
+  && new BrowserWindow({}).opts.webPreferences.offscreen === true);
+dense.show();
+check('...its show() does not reach it either', native.length === 0);
 
 // a window made some other way (not through the page-app's class): set up the same when made
 const other = new FakeWin({ show: false });

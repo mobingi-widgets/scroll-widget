@@ -61,7 +61,9 @@ function install({ dir }) {
     // (named BrowserWindow: Electron's getAllWindows / fromWebContents keep only windows whose class has that name)
     const SandboxWindow = { BrowserWindow: class extends e.BrowserWindow {
       constructor(opts = {}) {
-        super({ ...opts, show: false, webPreferences: { ...(opts.webPreferences || {}), offscreen: true } });
+        // (an offscreen object - { deviceScaleFactor }, the demo's src/shared/offscreen.js - goes on as it is: still offscreen)
+        const off = (opts.webPreferences || {}).offscreen;
+        super({ ...opts, show: false, webPreferences: { ...(opts.webPreferences || {}), offscreen: off && typeof off === 'object' ? off : true } });
         state.windows.push(this);
         // offscreen: nothing is drawn on the screen; these would still make a native window appear
         for (const m of ['show', 'showInactive', 'focus', 'maximize', 'restore', 'setFullScreen', 'flashFrame']) this[m] = () => {};
