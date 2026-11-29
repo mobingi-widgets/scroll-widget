@@ -136,7 +136,7 @@ for (const [app, dir] of [['widget', scanDir]]) {
   const tip = new FakeWin({ title: 'tooltip' });
   const toastWin = new FakeWin({ title: 'toast' });
   const stand = { win: ov, appMode: false, ctx: { isOpen: () => false }, tipWin: tip, toast: { window: () => toastWin },
-    uui, consent, authorsUi: { keepTop: () => false }, orderUi: { keepTop: () => false } };
+    uui, consent, authorsUi: { keepTop: () => false }, orderUi: { keepTop: () => false }, agentUi: { keepTop: () => false } };
   const { api } = load(path.join(dir, 'src', 'main.js'), ['raise'], stand);
   order.length = 0;
   api.raise();
@@ -153,11 +153,17 @@ nw.visible = false;
 for (const [app, dir] of [['widget', scanDir]]) {
   const ov = new FakeWin({ title: 'overlay' }); ov.visible = true;
   const tip = new FakeWin({ title: 'tooltip' }); tip.visible = true;
+  const agentUi = { keepTop: () => false };
   const { api } = load(path.join(dir, 'src', 'main.js'), ['raise'], { win: ov, appMode: false, ctx: { isOpen: () => false }, tipWin: tip,
-    toast: { window: () => null }, uui, consent, authorsUi: { keepTop: () => false }, orderUi: { keepTop: () => false } });
+    toast: { window: () => null }, uui, consent, authorsUi: { keepTop: () => false }, orderUi: { keepTop: () => false }, agentUi });
   order.length = 0;
   api.raise();
   check(`${app} raise(): with nothing up -> only the overlay, as before`, JSON.stringify(order) === '["overlay"]', JSON.stringify(order));
+  // the AI 에이전트 연결 card up (2026-11-29): kept above the overlay, the tooltip back above it
+  agentUi.keepTop = () => { order.push('agent'); return true; };
+  order.length = 0;
+  api.raise();
+  check(`${app} raise(): the AI 에이전트 연결 card up -> above the overlay, the tooltip above it`, JSON.stringify(order) === '["overlay","agent","tooltip"]', JSON.stringify(order));
 }
 // ---- 베타 받기 (2026-11-28): the switch opens its card first - from the menu and from the tray - 취소 or closing keeps
 // it off, 동의하고 켜기 turns it on with the time; off at once, no card

@@ -1,5 +1,5 @@
 // ☰ → AI 에이전트 연결 (2026-11-29) in the real program, offscreen: src/main.js in test/lib/sandbox.js (as windows.page.js).
-// The ☰ bar has its button (the agent picture, right after 이용 안내, its hint the name); a click on it opens the card
+// The ☰ bar has its button (the agent picture, right after 부팅 시 자동 실행, its hint the name); a click on it opens the card
 // (src/agent.html), whose text is this copy's own path to src/widget.py with `capabilities`; picked again (the tray's
 // line is the same id) it stays one card; the overlay's 2 s raise (keepTop) leaves it be. No 복사하기 here - that is
 // the user's own clipboard: agentcard.page.js has the card itself, with a stand-in.
@@ -51,9 +51,10 @@ app.whenReady().then(async () => {
     const bar = await js(menu.wc, `(() => { const b = [...document.querySelectorAll('.bar .ib')];
       const i = b.findIndex((n) => (n.querySelector('svg') || {}).innerHTML.includes('M4.4 6.3'));
       if (i >= 0) b[i].dispatchEvent(new MouseEvent('mouseenter'));
-      return { i, n: b.length, before: i > 0 ? b[i - 1].querySelector('svg').innerHTML.includes('r="6.2"') : false,
+      return { i, n: b.length, before: i > 0 ? b[i - 1].querySelector('svg').innerHTML.includes('M6.7 5.1') : false,
         paths: i >= 0 ? b[i].querySelectorAll('svg *').length : 0, hint: (document.getElementById('hint') || {}).textContent || '' }; })()`);
-    t.check('☰ bar: the agent button right after 이용 안내, its picture drawn', bar.i === 1 && bar.before && bar.paths === 3, JSON.stringify(bar));
+    t.check('☰ bar: the agent button right after 부팅 시 자동 실행 (이용 안내 · 위치 초기화 · 부팅 시 자동 실행 stay first), its picture drawn',
+      bar.i === 3 && bar.before && bar.paths === 3, JSON.stringify(bar));
     t.check('...its hint: AI 에이전트 연결', bar.hint === 'AI 에이전트 연결', bar.hint);
     await js(menu.wc, `[...document.querySelectorAll('.bar .ib')][${bar.i}].click()`);
     const card = await until('agent.html');

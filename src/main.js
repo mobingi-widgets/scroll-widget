@@ -851,9 +851,9 @@ function menuItems() {
     type: 'bar', end: { id: 'quit', icon: 'power', text: '종료', label: '종료' },
     buttons: [
       { id: 'notice', icon: 'info', label: '이용 안내 보기' },
-      { id: 'agent', icon: 'agent', label: 'AI 에이전트 연결' },
       { id: 'reset-pos', icon: 'locate', label: '위치 초기화', tip: '위치 초기화 · 옮기려면 ☰를 끕니다' },
       ...(autostart ? [autostart.button()] : []),     // 부팅 시 자동 실행 (autostart.js)
+      { id: 'agent', icon: 'agent', label: 'AI 에이전트 연결' },
       ...(toast ? toast.barButtons() : []),            // 알림 등급 · 시험 알림
       { id: 'recipes', icon: 'recipe', label: '레시피 다시 읽기', tip: '레시피 다시 읽기 · 보통 30분마다 읽습니다' },
     ],
