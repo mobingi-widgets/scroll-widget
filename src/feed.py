@@ -550,6 +550,40 @@ def week_need(record, recipes, per_week):
     return out
 
 
+def _uses(name, recipes):
+    """{input: amount per one unit of name} - a shared product's craft (recipes) or an altering recipe (catalog)."""
+    rc = recipes.get(name)
+    if rc and name in SHARED:
+        per = rc.get("per") or 1
+        return {m: q / per for m, q in rc["ingredients"] if q}
+    ar = catalog.alter_recipes().get(name) or {}
+    if ar.get("inputs"):
+        per = ar.get("per_work") or 3
+        return {m: q / per for m, q in ar["inputs"].items() if q}
+    return {}
+
+
+def held_credit(held, recipes, bought=()):
+    """What held upper products are worth in each material below them (user 2026-11-29: a full stock of 키트 is a full
+    stock of its 나뭇가지 · 돌멩이 · 상급 통나무+). Each held product walks its chain down once, from its own count only
+    (never from a credit - no double counting); a material bought at the auction is not opened up, nor passed through.
+    -> ({material: units}, {material: {upper: its held count}})"""
+    credit, src = {}, {}
+
+    def down(name, q, top, depth):
+        if depth > 10:
+            return
+        for m, a in _uses(name, recipes).items():
+            credit[m] = credit.get(m, 0) + q * a
+            src.setdefault(m, {})[top] = held[top]
+            if m not in bought:
+                down(m, q * a, top, depth + 1)
+    for u, h in held.items():
+        if h > 0 and u not in bought:
+            down(u, h, u, 0)
+    return credit, src
+
+
 def store_view(record, key, recipes, stock, account, places):
     """The 창고 tab: every material the delivery items can use (ledger.materials - finished equipment is not
     storable, so not here), where the logged-in character holds it - bag (inventory), character storage, account
@@ -572,6 +606,8 @@ def store_view(record, key, recipes, stock, account, places):
         for m in ledger.order_down([b])[0]:
             if m != b:
                 cut.setdefault(m, b)
+    held_all = {n: inv_all.get(n, 0) + char_all.get(n, 0) + account.get(n, 0) for n in order}
+    credit, credit_src = held_credit(held_all, recipes, STORE["bought"])
     rows_out = []
     for n in order:
         inv, char, acc = inv_all.get(n, 0), char_all.get(n, 0), account.get(n, 0)
@@ -597,7 +633,9 @@ def store_view(record, key, recipes, stock, account, places):
         red = storable and (inv - keep + char) > 0 and want > 0 and acc < want
         rows_out.append({
             "name": n, "level": 0 if n in SHARED else level.get(n, 0), "inv": inv, "char": char, "acc": acc, "held": held,
-            "need": want, "ratio": round(held / want, 3) if want else None, "acc_ratio": acc_ratio, "storable": storable,
+            # the 비축율 counts what the products above hold of it (credit; the dots stay with real account storage)
+            "credit": int(credit.get(n, 0)), "credit_from": credit_src.get(n, {}),
+            "need": want, "ratio": round((held + int(credit.get(n, 0))) / want, 3) if want else None, "acc_ratio": acc_ratio, "storable": storable,
             "note": NOT_STORABLE.get(n) if not storable else None, "dot": red, "blue": out and not red, "keep": keep,
             "bought": n in STORE["bought"], "shared": n in SHARED, "others": others,
             "why": None if want else (f"{cut[n]} 경매 구매로 빠짐" if n in cut else "납품 퀘스트에 직접 안 쓰임"),

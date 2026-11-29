@@ -101,6 +101,15 @@ app.whenReady().then(async () => {
     t.check('...the header lists every icon\'s word', /채집 · 구매 · 가공 · 제작 · 계정 창고로 옮기기/.test(await js("document.querySelectorAll('#tab-mats table.mats th')[4].dataset.tip || ''")));
     t.check('the auction switch here too (4: + 상급 목재)', JSON.stringify(await js("[...document.querySelectorAll('#tab-mats .auction .chip')].map((c) => c.textContent)")) === '["합금강괴","상급 옷감","상급 가죽","상급 목재"]');
     await shot('mats-before');
+    // a row whose net need went to 0 because what is held above covers it (not the auction): 100 % - a full bar, ✓
+    const cov = JSON.parse(JSON.stringify(V.before));
+    const coal = cov.mats.rows.find((r) => r.name === '석탄');
+    Object.assign(coal, { need: 0, short: 0, alter_runs: 0, move: 0, cut: 0, zero: false, incoming: 0 });
+    await show(cov);
+    const cb = (await read())['석탄'];
+    t.check('net need 0 from the stock above (not the auction): a full bar (1 layer), ✓, not greyed, the tooltip 확보 100% · 상위 재고로 충분',
+      cb.bars === 1 && cb.icon === 'ok' && !cb.quiet && !cb.zero && cb.tip.sub === '확보 100% · 상위 재고로 충분', JSON.stringify(cb));
+    await show(V.before);
 
     // no sideways scroll; the numbers whole, short when narrow
     const fit = () => js(`(() => { const box = document.getElementById('tab-mats');

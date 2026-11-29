@@ -76,7 +76,7 @@ pl = {"inventory": {"강철괴": 40, "연금술 부스러기": 5}, "character_st
 v = feed.store_view(record(), KEY, RECIPES, {}, pl["account_storage"], pl)
 rw = {x["name"]: x for x in v["rows"]}
 check("view: no finished equipment (론 엣지소드S is not a row)", SWORD not in rw)
-check("view: 강철괴 inv 40 · acc 600 -> 640 / 252 = 254% (over 100 % kept)", rw["강철괴"]["inv"] == 40 and rw["강철괴"]["acc"] == 600 and rw["강철괴"]["ratio"] == round(640 / 252, 3))
+check("view: 강철괴 inv 40 · acc 600 + 3 from the 합금강괴 3 held (credit) -> 643 / 252 = 255% (over 100 % kept)", rw["강철괴"]["inv"] == 40 and rw["강철괴"]["acc"] == 600 and rw["강철괴"]["credit"] == 3 and rw["강철괴"]["ratio"] == round(643 / 252, 3))
 check("view: red dot - 합금강괴 in character storage, account storage short (0 / 72)", rw["합금강괴"]["dot"] and not rw["합금강괴"]["blue"] and rw["합금강괴"]["char"] == 3)
 check("view: blue dot - 강철괴 in the bag while account storage holds a week (600 / 252): the row only",
       rw["강철괴"]["blue"] and not rw["강철괴"]["dot"] and rw["강철괴"]["acc_ratio"] == round(600 / 252, 3))
@@ -104,6 +104,25 @@ check(f"유탄 부품 {per} in the bag = this character's unreported share: kept
       p["keep"] == per and p["blue"] and not p["dot"], json.dumps(p, ensure_ascii=False))
 p = sv(per + 20)
 check("...20 over that share: red (the over part is to move)", p["keep"] == per and p["dot"] and not p["blue"], json.dumps(p, ensure_ascii=False))
+feed.STORE["bought"] = set()
+
+# the 비축율 counts what is held above (user 2026-11-29): a product's stock is its inputs' stock too
+feed.STORE["bought"] = set()
+wk = feed.week_need(record(), RECIPES, 3)
+cv = lambda acc, bought=(): (feed.STORE.__setitem__("bought", set(bought)), {x["name"]: x for x in feed.store_view(record(), KEY, RECIPES, {}, acc, {"account_storage": acc})["rows"]})[1]
+c1 = cv({PARTS: wk[PARTS]})
+check(f"유탄 부품 a whole week ({wk[PARTS]}) held -> 마나석 (none of its own) 100 %: credit = parts x 3 / 5",
+      c1["마나석"]["held"] == 0 and c1["마나석"]["credit"] == wk[PARTS] * 3 // 5 and c1["마나석"]["ratio"] == 1.0 and c1["마나석"]["credit_from"] == {PARTS: wk[PARTS]},
+      json.dumps(c1["마나석"], ensure_ascii=False))
+check("...the dots stay with real account storage (마나석: no dot, acc_ratio 0)", not c1["마나석"]["dot"] and not c1["마나석"]["blue"] and c1["마나석"]["acc_ratio"] == 0)
+c2 = cv({"강철괴": 30})
+check("강철괴 30 held -> 철괴 30 (3 per 3), 석탄 40 (4 per 3), 철 광석 100 (through 철괴: 10 per 3)",
+      c2["철괴"]["credit"] == 30 and c2["석탄"]["credit"] == 40 and c2["철 광석"]["credit"] == 100, json.dumps({k: c2[k]["credit"] for k in ("철괴", "석탄", "철 광석")}, ensure_ascii=False))
+c3 = cv({"합금강괴": 30}, {"합금강괴"})
+check("합금강괴 held but bought at the auction: not opened up - no credit below it", c3["강철괴"]["credit"] == 0 and c3["동 광석"]["credit"] == 0)
+c4 = cv({"합금강괴": 30})
+check("...not bought: 합금강괴 30 -> 강철괴 30, and on down (철괴 30 through 강철괴) - each held product once",
+      c4["강철괴"]["credit"] == 30 and c4["철괴"]["credit"] == 30 and c4["동 광석"]["credit"] == 150, json.dumps({k: c4[k]["credit"] for k in ("강철괴", "철괴", "동 광석")}, ensure_ascii=False))
 feed.STORE["bought"] = set()
 
 # all_materials (계정 재료 tab): mine = this character's bag + character storage; what the auction took out

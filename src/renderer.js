@@ -979,6 +979,7 @@ function drawAllMats(box) {
   const row = (name, cls, need, mine, acc, secured, todo, tip) => {
     const tr = el('tr', cls);
     if (need && secured > 0) tr.style.backgroundImage = barLayers(secured / need);
+    else if (/\bcovered\b/.test(cls)) tr.style.backgroundImage = barLayers(1);   // nothing left to make: a full bar
     const ic = el('td', `i ${todo.cls}`);
     ic.appendChild(matIcon(todo.kind));
     if (todo.q && todo.q.v) ic.appendChild(span('qty', `${todo.q.pre || ''}${num(todo.q.v)}${todo.q.post || ''}`));
@@ -1025,9 +1026,12 @@ function drawAllMats(box) {
     for (const [p, q] of Object.entries(r.from_parents)) note.push(`${p} 가공에 ${fmt(q)}`);
     if (r.not_storable) note.push('계정 창고 불가 — 본캐 보유분만 셈');
     note.push(`쓰는 곳: ${r.users.join(', ')}`);
-    t.appendChild(row(n, `${r.level ? 'sub' : ''}${r.zero || r.cut ? ' quiet' : ''}${r.zero ? ' zero' : ''}${todo.cls === 'bad' ? ' lack' : ''}`, r.need, r.mine, r.account, secured, todo, {
+    // no net need left and not because of the auction: what is held above covers it (user 2026-11-29) - 100 %, ✓
+    const covered = !r.need && !r.zero;
+    if (covered) note.unshift('상위 재고로 충분 — 위 재료를 이미 가진 만큼 이 재료는 더 필요 없음');
+    t.appendChild(row(n, `${r.level ? 'sub' : ''}${r.zero || r.cut ? ' quiet' : ''}${r.zero ? ' zero' : ''}${covered ? ' covered' : ''}${todo.cls === 'bad' ? ' lack' : ''}`, r.need, r.mine, r.account, secured, todo, {
       title: r.name,
-      sub: r.need ? `확보 ${pct(secured / r.need)} · 이번 주 남은 양 기준` : '이번 주 필요 없음',
+      sub: r.need ? `확보 ${pct(secured / r.need)} · 이번 주 남은 양 기준` : covered ? '확보 100% · 상위 재고로 충분' : '이번 주 필요 없음',
       rows: [['필요', fmt(r.need)], ['계정 창고', fmt(r.account)], ['본캐', mainKnown ? fmt(r.main) : '?'], [me, fmt(r.mine)],
         ...(r.incoming ? [['가공 진행 중', `+${fmt(r.incoming)}`]] : [])],
       note: note.join('\n'),
@@ -1257,6 +1261,10 @@ function drawStore() {
     }
     if ((r.dot || r.blue) && r.need) note.push(`점은 계정 창고만, 막대는 전체 보유 기준 (계정 ${pct(r.acc_ratio || 0)} · 전체 ${pct(r.ratio || 0)})`);
     if (!r.need) note.push(`막대 없음 — 한 주 필요 0${r.why ? `: ${r.why}` : ''}`);
+    if (r.need && r.credit) {
+      const from = Object.entries(r.credit_from || {}).map(([u, h]) => `${u} ${fmt(h)}개분`).join(' · ');
+      note.unshift(`비축 ${pct(r.ratio || 0)} = 직접 ${fmt(r.held)} + 상위 환산 ${fmt(r.credit)}${from ? ` (${from})` : ''}`);
+    }
     if (!r.storable) note.push(`계정 창고에 넣을 수 없음${r.note ? ` — ${r.note}` : ''}`);
     if (r.bought) note.push('경매로 삼 — 하위 재료는 이 몫을 빼고 셈');
     for (const o of r.others || []) note.push(`${o.name}: ${fmt(o.n)}${o.at ? ` (${String(o.at).slice(5, 16)} 확인)` : ''}`);

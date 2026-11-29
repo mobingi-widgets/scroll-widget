@@ -32,9 +32,12 @@ function views() {
     'rec = {"version": 2, "week": "w", "goals": {}, "chars_target": 6, "quests_per_item": None, "chars": {}}',
     'feed.STORE["bought"] = set()',
     'N = feed.week_need(rec, R, feed.PER_WEEK)',
+    'P = round(N["마법 유탄 부품"] * .6)',
+    '# (the 비축율 counts what is held above: 유탄 부품 P -> 마나석 P x 3 / 5, 합금강괴 3 -> 강철괴 3 · 동 광석 15 - taken off so the',
+    '#  rows land on 60 · 100 · 240 · 450 %; 석탄 holds none itself - its bar is all from above)',
     'pl = {"inventory": {"강철괴": 40, "연금술 부스러기": 5, "마나석": 10}, "character_storage": {"합금강괴": 3},',
-    '      "account_storage": {"마법 유탄 부품": round(N["마법 유탄 부품"] * .6), "마나석": N["마나석"] - 10,',
-    '                          "강철괴": round(N["강철괴"] * 2.4) - 40, "동 광석": round(N["동 광석"] * 4.5)}}',
+    '      "account_storage": {"마법 유탄 부품": P, "마나석": N["마나석"] - 10 - P * 3 // 5,',
+    '                          "강철괴": round(N["강철괴"] * 2.4) - 40 - 3, "동 광석": round(N["동 광석"] * 4.5) - 15}}',
     'out = {"need": N}',
     'for name, b in (("before", set()), ("after", {"합금강괴"})):',
     '    feed.STORE["bought"] = b',
@@ -86,7 +89,10 @@ app.whenReady().then(async () => {
     t.check('...마나석 100 % = one full layer', bars('마나석') === '[100]', bars('마나석'));
     t.check('...강철괴 240 % = two full layers and a third to 40 %', bars('강철괴') === '[100,100,40]', bars('강철괴'));
     t.check('...동 광석 450 % = stops at 4 layers (the 4th full), the exact value in the tooltip', bars('동 광석') === '[100,100,100,100]' && by['동 광석'].tip.sub.startsWith('비축 450%'), `${bars('동 광석')} ${by['동 광석'].tip.sub}`);
-    t.check('...석탄 0 % = no bar', bars('석탄') === '[]', bars('석탄'));
+    const coal = V.before.rows.find((r) => r.name === '석탄');
+    t.check('...석탄: none of its own, its bar all from what is held above (강철괴 · 합금강괴), the tooltip says 상위 환산',
+      coal.held === 0 && coal.credit > 0 && JSON.parse(bars('석탄')).length === Math.min(4, Math.ceil(coal.ratio))
+      && /^비축 \d+% = 직접 0 \+ 상위 환산 [\d,]+ \(.*강철괴 [\d,]+개분/.test(by['석탄'].tip.note), JSON.stringify([coal, by['석탄'].tip.note]));
     t.check('dots: 마나석 (10 in the bag, account short) and 합금강괴 (3 in character storage) red',
       by['마나석'].dot === 'red' && by['합금강괴'].dot === 'red', JSON.stringify([by['마나석'].dot, by['합금강괴'].dot]));
     t.check('...강철괴 blue: 40 in the bag but account storage alone holds a week', by['강철괴'].dot === 'blue', by['강철괴'].dot);
