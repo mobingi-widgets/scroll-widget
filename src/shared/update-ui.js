@@ -24,7 +24,13 @@ function create(o) {
   // o: { dir (the program's assets/ - icon.png for the notice window), repo, app, version, title, userData, canInstall(), stageRoot(), installOpts() -> {appDir, keep,
   //      launch, launchArgs, launchCwd}, previousDir(), cfg(), saveCfg(patch), near() -> DIP rect | null,
   //      page(msg), quit(), zoom() (optional: the overlay's text zoom - the window follows it),
-  //      avoid() -> DIP rects (optional: the overlays - this program's and the others' - to stay clear of) }
+  //      avoid() -> DIP rects (optional: the overlays - this program's and the others' - to stay clear of),
+  //      dev() (optional: this is a developer's copy - a git checkout) }
+  // A developer's copy has no updates at all (user 2026-11-29: it may be run as the user's own overlay, and a
+  // source copy must never take an update): no check, no timer, no window, nothing written to the settings it
+  // shares with the installed copy (베타 · 건너뛰기 · 자동 · after-update notes); its ☰ line says 개발 버전입니다,
+  // greyed. updater.handOver and the swap script refuse a .git folder as well.
+  const dev = !!(o.dev && o.dev());
   const st = { info: null, error: '', at: 0, checking: false, phase: 'idle', progress: null, tampered: false };
   let win = null;
   let winH = 200;
@@ -185,6 +191,7 @@ function create(o) {
   // A manual check always answers (user, 2026-11-27: 1.3.0's "지금 확인" said nothing): a click
   // during a running check gets that check's answer, one during a download sees the window.
   async function check({ manual = false } = {}) {
+    if (dev) return;
     if (busy()) { if (manual) openWindow(); return; }
     if (st.checking) { if (manual) st.manualWaiting = true; return; }
     st.checking = true;
@@ -209,13 +216,14 @@ function create(o) {
   }
 
   function start() {
-    if (cfg().autoCheck === false) return;
+    if (dev || cfg().autoCheck === false) return;
     setTimeout(() => check(), 12 * 1000);
     clearInterval(timer);
     timer = setInterval(() => { if (cfg().autoCheck !== false) check(); }, EVERY_MS);
   }
 
   function show() {                      // the overlay's pill or the ☰ menu: open the window
+    if (dev) return;
     if (!st.info || !st.info.available) { check({ manual: true }); return; }
     if (!busy()) st.phase = 'available';
     openWindow();
@@ -224,7 +232,7 @@ function create(o) {
   // -------------------------------------------------------------------- install
   async function install() {
     const i = st.info;
-    if (!i || !i.available || busy()) return;
+    if (dev || !i || !i.available || busy()) return;
     if (i.needFull) { shell.openExternal(i.page); return; }
     if (!o.canInstall()) return;
     st.error = '';
@@ -300,7 +308,7 @@ function create(o) {
   // The version that starts after an update says how it went (the update left a note in cfg).
   function afterStart() {
     const c = cfg();
-    if (!c.updatedTo) return;
+    if (dev || !c.updatedTo) return;      // (the installed copy's note: it is that copy's to say and clear)
     if (c.updatedTo === o.version) {
       o.page({ type: 'update-toast', level: 'info', sec: 8, text: `${o.version}으로 업데이트됨${c.updatedNote ? ` — ${c.updatedNote}` : ''}` });
     } else {
@@ -314,6 +322,7 @@ function create(o) {
   // This version may not run without that agreement, so it quits either way; if the swap script
   // does not start, it says so first.
   async function rollback() {
+    if (dev) { setTimeout(() => o.quit(), 300); return; }
     try {
       const prev = o.previousDir();
       const pkg = JSON.parse(fs.readFileSync(path.join(prev, 'package.json'), 'utf8'));
@@ -334,6 +343,8 @@ function create(o) {
   // One line (ctxmenu 'line'): 업데이트 · state · ↻ (check now) · 자동 switch. A newer version shows
   // its number with a dot and the line opens the update window; a declined notice shows a warning.
   function menuItems() {
+    // a developer's copy: the line in its place, greyed, nothing to press (user 2026-11-29)
+    if (dev) return [{ type: 'line', label: '업데이트', value: '개발 버전입니다', disabled: true, tip: '개발 사본 — 업데이트를 확인하지도 설치하지도 않습니다' }];
     const i = st.info;
     const c = cfg();
     const when = st.at ? `${Math.max(0, Math.round((Date.now() - st.at) / 60000))}분 전 확인` : '확인 전';
@@ -361,6 +372,7 @@ function create(o) {
   }
   // -> keep the menu open?
   function menuAct(id) {
+    if (dev) return false;
     if (id === 'upd-show') { show(); return false; }
     if (id === 'upd-check') { check({ manual: true }); return false; }
     if (id === 'upd-beta') {
@@ -429,7 +441,7 @@ function create(o) {
     }
   }
 
-  return { start, check, show, afterStart, rollback, hasPrevious, menuItems, menuAct, pageState, demo, selfTest, keepTop, state: () => st, betaWindow: () => betaWin };
+  return { start, check, show, afterStart, rollback, hasPrevious, menuItems, menuAct, pageState, demo, selfTest, keepTop, state: () => st, betaWindow: () => betaWin, dev: () => dev };
 }
 
 module.exports = { create };

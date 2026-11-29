@@ -286,6 +286,9 @@ function winQuote(a) {
 // attached, hidden launcher runs Start-Process for the script: that process is made outside the
 // job (the job allows breakaway) and gets its own hidden console. The launcher ends at once.
 async function handOver(staged, info, opts) {
+  // A developer's copy - a git checkout (.git folder) or a worktree (.git file) - never takes an update or a
+  // rollback (user 2026-11-29): its files are the source. Refused before anything runs; the swap script checks again.
+  if (opts.appDir && fs.existsSync(path.join(opts.appDir, '.git'))) throw new Error('개발 사본(.git)이라 설치하지 않습니다');
   const script = path.join(staged.dir, 'apply-update.ps1');
   fs.copyFileSync(path.join(__dirname, 'apply-update.ps1'), script);
   const backup = opts.backupDir || path.join(path.dirname(staged.dir), 'previous');

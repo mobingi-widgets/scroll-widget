@@ -15,6 +15,10 @@ $ErrorActionPreference = 'Stop'
 function Write-Log([string]$m) { try { Add-Content -LiteralPath $Log -Value ((Get-Date -Format s) + ' ' + $m) } catch { } }
 $keepSet = @($Keep.Split('|') | Where-Object { $_ -ne '' })
 
+# A developer's copy (a git checkout: .git folder, or a worktree: .git file) is never swapped (2026-11-29).
+# Before -Started: the app does not quit, and says the install did not start.
+if ($AppDir -and (Test-Path -LiteralPath (Join-Path $AppDir '.git'))) { Write-Log 'the program folder is a git checkout (.git); nothing changed'; exit 6 }
+
 function Move-Program([string]$from, [string]$to) {
   New-Item -ItemType Directory -Force -Path $to | Out-Null
   Get-ChildItem -LiteralPath $from -Force | Where-Object { $keepSet -notcontains $_.Name } | ForEach-Object {

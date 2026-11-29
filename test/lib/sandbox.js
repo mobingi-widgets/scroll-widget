@@ -133,10 +133,16 @@ function install({ dir }) {
     const mod = load.call(this, request, ...rest);
     if (request === 'https' || request === 'http') return offline(mod, request);
     if (request === 'child_process') return guardCp(mod);
-    // the program's update-ui: kept, so a test can open its window (the update window)
+    // the program's update-ui: kept, so a test can open its window (the update window). A source copy (.git) has
+    // no updates (2026-11-29 - update-ui's dev): in here it runs as an installed copy's would, so its window can
+    // still be tested - nothing can come of it (no network; updater.handOver refuses a .git folder anyway). What the
+    // program asked for: captured.uuiDev.
     if (/(^|[\\/])update-ui(\.js)?$/.test(request) && mod && typeof mod.create === 'function' && !mod.__sandboxed) {
       const create = mod.create;
-      return Object.assign(Object.create(mod), { __sandboxed: true, create: (...a) => (state.captured.uui = create(...a)) });
+      return Object.assign(Object.create(mod), { __sandboxed: true, create: (o, ...rest) => {
+        state.captured.uuiDev = !!(o && o.dev && o.dev());
+        return (state.captured.uui = create({ ...o, dev: () => false }, ...rest));
+      } });
     }
     return mod;
   };

@@ -115,6 +115,8 @@ app.whenReady().then(async () => {
     // the update window (a release pretended - nothing is downloaded: no network in the sandbox)
     const uui = box.captured.uui;
     t.check('the update-ui of the program is there', !!uui);
+    // run from this repo (a .git): the program asks for no updates at all (2026-11-29; the sandbox lets the window be tested)
+    t.check('a source copy (.git) asks update-ui for none (dev)', box.captured.uuiDev === fs.existsSync(path.join(SRC, '..', '.git')), String(box.captured.uuiDev));
     if (uui) {
       Object.assign(uui.state(), { info: { available: true, version: '99.0.0', notes: '- 시험', notice: null, asset: {} } });
       uui.show();

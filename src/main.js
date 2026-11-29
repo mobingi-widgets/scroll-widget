@@ -42,10 +42,15 @@ let starting = true;                   // the notice may be the only window for 
 const VERSION = require('../package.json').version;
 const stageRoot = () => path.join(path.dirname(ROOT), '.scroll-widget-update');
 let uui = null;
+// A developer's copy (a git checkout or worktree - a .git here): no updates at all, nothing written to the settings
+// it shares with the installed copy (user 2026-11-29: the source copy may run as the user's overlay until the next
+// release; update-ui.js). The README pictures (MOBINGI_WIDGET_DEMO, a settings folder of their own) show the
+// installed copy's ☰.
+const DEV = fs.existsSync(path.join(ROOT, '.git')) && !process.env.MOBINGI_WIDGET_DEMO;
 function makeUpdateUi() {
   return require('./shared/update-ui').create({
     dir: ASSETS, repo: 'scroll-widget', app: 'scroll-widget', version: VERSION, title: '주간 납품 위젯',
-    userData: app.getPath('userData'),
+    userData: app.getPath('userData'), dev: () => DEV,
     canInstall: () => !fs.existsSync(path.join(ROOT, '.git')),
     stageRoot,
     previousDir: () => path.join(stageRoot(), 'previous'),
@@ -959,8 +964,8 @@ function createWindow() {
     toFeed({ cmd: 'refresh' });
     place();
     if (uui) uui.pageState();
-    // an update waits for this, else it rolls back
-    updater.markHealthy(path.join(app.getPath('userData'), 'update-ok.json'), VERSION);
+    // an update waits for this, else it rolls back (a developer's copy takes none: it leaves the file alone)
+    if (!DEV) updater.markHealthy(path.join(app.getPath('userData'), 'update-ok.json'), VERSION);
   });
 }
 
@@ -1087,7 +1092,7 @@ if (!app.requestSingleInstanceLock()) {
       // by hand): ask before anything starts; with the old version kept aside, offer going back
       const guard = !fs.existsSync(path.join(ROOT, '.git')) && uui.hasPrevious();
       // started fine (an update waiting on update-ok.json must not roll back while the notice is read)
-      const onShown = () => updater.markHealthy(path.join(app.getPath('userData'), 'update-ok.json'), VERSION);
+      const onShown = () => { if (!DEV) updater.markHealthy(path.join(app.getPath('userData'), 'update-ok.json'), VERSION); };
       // seen: an agreement to an older edition -> what changed since is marked, 달라진 점만 보기 (notice.js)
       const answer = await consent.ask({ dir: __dirname, iconDir: ASSETS, title: NOTICE_TITLE, mode: guard ? 'guard' : 'ask', onShown, zoom: cfg.scale / 100, seen: cfg.notice || 0 });
       if (answer === 'rollback') { uui.rollback(); return; }
