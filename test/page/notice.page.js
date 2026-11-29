@@ -17,7 +17,7 @@ const { PKG, SRC, SHARED, out: OUTDIR } = require('../lib/env');
 const t = require('../lib/check')();
 const out = OUTDIR('notice');
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
-const EXPECT = { 'mangho-scanner': 5, 'mobingi-scroll-widget': 3 };     // this release's editions (user 2026-11-28; widget 3: 게임 내 지시, user 2026-11-29)
+const EXPECT = { 'mangho-scanner': 6, 'mobingi-scroll-widget': 3 };     // this release's editions (user 2026-11-28; widget 3: 게임 내 지시, scanner 6: 앱 로그, user 2026-11-29)
 
 const HTML = fs.readFileSync(path.join(SRC, 'notice.html'), 'utf8');
 const metaOf = (html, n) => Number((html.match(new RegExp(`<meta\\s+name="${n}"\\s+content="(\\d+)"`)) || [])[1] || 0);
