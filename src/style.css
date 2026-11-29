@@ -371,8 +371,7 @@ body.area.moving #root { outline: none; }
 body.area #sizer { display: block; position: fixed; left: 0; right: 0; bottom: 0; z-index: 3; }
 body.area #wsizer { display: block; position: fixed; top: 0; bottom: 0; }
 /* the second width bar, on the anchored side (user 2026-11-27): over the game while that edge is not
-   on the game window's edge (body.wboth, main.js). It lies over the content's edge - 76px at the
-   area's middle - and like the other bar takes the mouse only while shown. */
+   on the game window's edge (body.wboth, main.js); like the other bar it takes the mouse only while shown. */
 #wsizer2 { display: none; position: fixed; top: 0; bottom: 0; width: 8px; pointer-events: none; z-index: 3; }
 body.area.wboth #wsizer2 { display: block; }
 body.wbar-left #wsizer2 { right: 0; }
@@ -382,6 +381,10 @@ body.wbar-right #wsizer2 { left: 0; }
 body.wbar-left #wsizer2 .grab::after { left: 4px; }
 body.wsizing2 #wsizer2 .grab { pointer-events: auto; opacity: 1; }
 body.wsizing2 #wsizer2 .grab::after { background: var(--yellow); }
+/* ...and while it shows, its side gets the same 8px strip as the other bar's (user 2026-11-30: it lay over the content's
+   edge) - the window keeps its width, the content is 8px narrower. Above / below the anchor and both alignments alike. */
+body.area.wboth.wbar-left #root { padding-right: 8px; }
+body.area.wboth.wbar-right #root { padding-left: 8px; }
 body.up #root { flex-direction: column-reverse; }
 body.area.up #root { position: fixed; left: 0; right: 0; bottom: 0; padding: 6px 0 2px; }
 body.area.up.wbar-left #root { padding-left: 8px; }

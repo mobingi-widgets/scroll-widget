@@ -91,6 +91,12 @@ app.whenReady().then(async () => {
             f.w2disp === 'block' && (align === 'right' ? f.w2.r === W : f.w2.l === 0) && Math.abs((f.w2grab.t + f.w2grab.b) / 2 - f.vh / 2) <= 2 && f.w2live === 'auto',
             `${f.w2disp} ${JSON.stringify(f.w2)} grab ${JSON.stringify(f.w2grab)} ${f.w2live}`);
           check(`${name}: snapped - no second width bar`, m.w2disp === 'none', m.w2disp);
+          // both bars clear of the content (user 2026-11-30: the second lay over the content's edge) - the tabs and the list
+          // sit between the free side's bar and the anchored side's
+          const inner = [f.head, ...(expanded ? [f.panel] : [])].filter((b) => b && b.r > b.l);
+          const [lo, hi] = align === 'right' ? [f.wsizer.r, f.w2.l] : [f.w2.r, f.wsizer.l];
+          check(`${name}: floating - the content clear of both width bars`, inner.length && inner.every((b) => b.l >= lo && b.r <= hi),
+            `bars ${lo}..${hi} content ${JSON.stringify(inner.map((b) => [b.l, b.r]))}`);
         }
       }
     }
