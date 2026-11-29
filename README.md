@@ -142,14 +142,26 @@
 AI 에이전트가 사용자와 같이 일하면서 위젯이 놓친 기록을 고치거나 알림을 띄우는 명령줄 도구입니다. 게임은 부르지 않습니다.
 
 ```
+python src/widget.py capabilities        # 모든 명령의 정의 (JSON) — 에이전트는 이것부터
 python src/widget.py commands            # 명령 목록
 python src/widget.py doc <명령>          # 한 명령의 설명
-python src/widget.py status              # 요약
+python src/widget.py status [--json]     # 요약
 python src/widget.py set <캐릭터> <품목> <bought|used|reported> <n> --by <이름>
 python src/widget.py notify "문장" --level info|warn|action
-python src/widget.py catalog             # 품목 카탈로그 보기 / item·remove·not-storable·town-abbr 로 고치기
+python src/widget.py catalog             # 품목 카탈로그 보기 / item·remove·not-storable·town-abbr·recipe 로 고치기
 python src/widget.py undo                # 마지막 손 보정 되돌리기
 ```
+
+- `capabilities`: 명령마다 `Command` · `Description` · `Usage` · `ArgsExample` · `OutputExample` · `Note` · `Errors` · `writes` · `undoable` · `requiresConfirm`. 게임 AI 커넥터의 CAPABILITIES.json과 같은 모양입니다. `commands` · `doc`도 이 정의에서 나옵니다.
+- `--json`: 결과를 JSON 하나로. 없으면 지금까지처럼 글.
+- 종료 코드 (게임 CLI와 같은 번호):
+  - `0` 성공
+  - `2` 인자·형식 오류 또는 할 수 없는 요청 — 아무것도 바뀌지 않음
+  - `4` 모르는 명령
+  - `5` 전달 불가 — 위젯이 꺼져 있어 알림이 보이지 않음, 또는 파일을 못 씀
+- 오류: 코드와 메시지. 메시지에 사용자에게 무엇을 물어볼지가 들어 있습니다 (`unknown_character` · `ambiguous_item` · `overlay_not_running` …). `--json`이면 `{"error": 코드, "message": …}`.
+- `confirm` · `merge` · `delete` · `new-week` · `catalog remove`는 바꿀 내용만 보여 줍니다. 사용자가 승인한 뒤 `--yes`를 붙여야 실행됩니다.
+- 위젯이 떠 있는지는 설정 폴더(`%APPDATA%\mobingi-scroll-widget`)의 단일 실행 잠금으로 봅니다. 위젯은 바꾸지 않습니다.
 
 ## 업데이트
 
