@@ -1248,7 +1248,11 @@ function drawRuns() {
   const box = $('tab-runs');
   box.replaceChildren();
   // (wings balance and today's spending live in the band's wings badge now - no chip row here)
-  const runs = snap.runs || [];
+  // 계정: every character's runs, each with its name (small; "?" = cannot be told - just after a switch, or while the
+  // overlay was off); 캐릭터: this character's only (user 2026-11-29; feed.py recent_runs + timeline.py)
+  const me = snap.char && snap.char.key;
+  const all = mode === 'account';
+  const runs = (snap.runs || []).filter((r) => all || (me && r.char === me)).slice(0, 20);
   if (!runs.length) { box.appendChild(el('div', 'empty', '–')); return; }
   const t = el('table');
   for (const r of runs) {
@@ -1256,7 +1260,13 @@ function drawRuns() {
     const res = r.ok ? (r.gained != null ? `+${fmt(r.gained)}` : '✓') : (r.error || '✗');
     const td = el('td', 'r ' + (r.ok ? 'good' : 'bad'), res);
     td.title = `${Math.round(r.ms / 1000)}초`;
-    tr.append(el('td', 'dot num', hhmm(r.t)), el('td', null, r.kind), el('td', 'it', r.arg), td);
+    tr.append(el('td', 'dot num', hhmm(r.t)), el('td', null, r.kind), el('td', 'it', r.arg));
+    if (all) {
+      const who = el('td', `who${r.who ? '' : ' unknown'}`, r.who || '?');
+      who.title = r.who || '누구였는지 모름 — 캐릭터를 바꾼 직후이거나 위젯이 꺼져 있던 때';
+      tr.appendChild(who);
+    }
+    tr.appendChild(td);
     t.appendChild(tr);
   }
   box.appendChild(t);
@@ -1460,7 +1470,7 @@ function setMode(m) {
   matsMode = mode === 'char' ? 'cur' : 'all';
   for (const p of document.querySelectorAll('.pill.mode')) p.classList.toggle('on', p.dataset.mode === mode);
   openTab(loadJSON(`tab.${mode}`, mode === 'char' ? 'items' : 'grid'));
-  if (snap) { drawMats(); drawCompact(); }
+  if (snap) { drawMats(); drawCompact(); drawRuns(); }      // (기록: every character's or this one's)
   modeDots();
 }
 // a red dot of a mode that is not shown (folded, or the other mode open) goes on its button - the 창고 tab's for now

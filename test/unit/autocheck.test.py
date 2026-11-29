@@ -220,7 +220,7 @@ feed.read_recipes = lambda: RECIPES
 feed.read_quests = lambda: {}
 feed.read_wings = lambda: 100
 feed.read_works = lambda: {}
-feed.recent_runs = lambda: ([], 0)
+feed.recent_runs = lambda *a, **k: ([], 0)
 ws.save(record(), "test")
 ws.crafted_add(WEEK, KEY, SWORD, 6, "test")
 th = threading.Thread(target=feed.main, daemon=True)

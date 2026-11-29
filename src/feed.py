@@ -68,6 +68,7 @@ import game  # noqa: E402   free reads only - game.call refuses anything else
 import ledger  # noqa: E402   the materials arithmetic, shared with other tools
 import orders  # noqa: E402   게임 내 지시 (opt-in): crafting, through game.order only
 import autocheck  # noqa: E402   보고 자동 체크: a report read off the EXP and the stock (free reads)
+import timeline  # noqa: E402   who was logged in when (the 기록 tab's names)
 import paths  # noqa: E402
 import weekly_scrolls as ws  # noqa: E402
 from game import MMError, GameError, call, rows, ingredients, WING, PAID_COMMANDS  # noqa: E402
@@ -253,19 +254,23 @@ def read_wings():
     return None
 
 
-def recent_runs(limit=5):
-    """Paid commands from today's run log - what the crafting session just did."""
+def recent_runs(limit=40, tl=None, record=None):
+    """Paid commands from today's run log - what the crafting session just did - each with the character logged in
+    then (timeline.py: key, and its name from the record; None = cannot be told, shown as "?")."""
     label = {"execute_crafting": "제작", "execute_gathering": "채집", "execute_altering": "가공",
              "complete_altering_work": "수령"}
     events = game.read_events(limit=400)
     out = []
     spent = sum(ev.get("cost", 0) or 0 for ev in events if ev.get("cmd") in PAID_COMMANDS)
+    chars = (record or {}).get("chars", {})
     for ev in reversed(events):
         if ev.get("cmd") in label:
+            key = tl.at(ev.get("t")) if tl else None
             out.append({
                 "t": ev.get("t"), "kind": label[ev["cmd"]], "arg": ev.get("arg") or "",
                 "ms": ev.get("ms", 0), "ok": ev.get("exit") == 0 and not ev.get("error"),
                 "error": ev.get("error") or ev.get("kind") or "", "gained": ev.get("gained"),
+                "char": key, "who": (chars.get(key) or {}).get("name") if key else None,
             })
             if len(out) >= limit:
                 break
@@ -1116,6 +1121,7 @@ def main():
         ws.save(record, "widget (첫 실행)")
     tracker = ExpTracker(record.get("week"))
     wings = WingsTracker()
+    tl = timeline.Timeline()       # char_timeline.jsonl: the logged-in character over time (the 기록 tab)
     key = record.get("current")
     fp = None
     pending_fp = None              # an unknown fingerprint seen once, waiting for a second identical read
@@ -1188,6 +1194,7 @@ def main():
             cmd = COMMANDS.get()
             kind = cmd.get("cmd")
             if kind == "quit":
+                tl.mark(None)
                 return 0
             if kind == "resume":
                 paused = False
@@ -1249,6 +1256,7 @@ def main():
                             emit({"type": "char", "key": new_key})
                         dirty = True
                     key = new_key
+                    tl.mark(key, now)                      # (None: a character still to be confirmed)
                     saw_weight(info_weight(info), now)      # (this read's bag weight: no get_inventory for a while)
                 cache["skills"] = {s.get("DisplayName"): s for s in info.get("LivingSkills", []) or []}
                 cache["quests"] = read_quests()
@@ -1355,7 +1363,7 @@ def main():
         snap["store"] = store_view(record, key, cache["recipes"], cache["stock"], cache["account"], cache["places"])
         snap["wings"] = cache["wings"]
         snap["wings_daily"] = wings.summary(record, key, time.time())
-        snap["runs"], snap["wings_spent_today"] = recent_runs()
+        snap["runs"], snap["wings_spent_today"] = recent_runs(tl=tl, record=record)
         snap["status"], snap["message"] = status, message
         snap["connector"] = connector
         snap["order"] = order_state()
@@ -1380,9 +1388,11 @@ def main():
             continue
         kind = cmd.get("cmd")
         if kind == "quit":
+            tl.mark(None)
             return 0
         if kind == "pause":
             paused = True
+            tl.mark(None)                     # not looking: nobody known from here
             continue
         if kind in ("redraw", "resume"):      # the record changed on disk: redraw from it, no game reads
             continue

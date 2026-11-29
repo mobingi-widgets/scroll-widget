@@ -158,7 +158,7 @@ feed.read_quests = lambda: {}
 feed.read_stock = lambda places=None: ({}, {}, {})
 feed.read_wings = lambda: None
 feed.read_works = lambda: None
-feed.recent_runs = lambda: ([], 0)
+feed.recent_runs = lambda *a, **k: ([], 0)
 ws.save(record("2026-11-02"), "test")
 th = threading.Thread(target=feed.main, daemon=True)
 th.start()

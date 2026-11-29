@@ -109,7 +109,7 @@ feed.WingsTracker = Dummy
 feed.build = lambda *a, **k: {}
 feed.all_materials = lambda *a, **k: {}
 feed.store_view = lambda *a, **k: {}
-feed.recent_runs = lambda: ([], 0)
+feed.recent_runs = lambda *a, **k: ([], 0)
 feed.order_state = lambda: None
 tmp = tempfile.NamedTemporaryFile(delete=False)
 tmp.close()

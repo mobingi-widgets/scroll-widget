@@ -101,6 +101,9 @@ body[data-mode="account"] #ptabs button:not([data-modes~="account"]) { display: 
 .dia { color: var(--yellow); font-size: 11px; vertical-align: 2px; }
 .dot { color: var(--dim); }
 .it { color: var(--orange); }
+/* 계정 > 기록: whose run (small, cut with … when narrow - the tooltip has it whole); "?" = cannot be told */
+#tab-runs td.who { font-size: 10.5px; color: var(--dim); max-width: 5.5em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#tab-runs td.who.unknown { opacity: .55; }
 .good { color: var(--green); }
 .bad { color: var(--red); }
 .hot { color: var(--yellow); }

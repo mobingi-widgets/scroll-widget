@@ -83,7 +83,7 @@ feed.ExpTracker = Dummy
 feed.WingsTracker = Dummy
 feed.build = lambda *a, **k: {}
 feed.all_materials = lambda *a, **k: {}
-feed.recent_runs = lambda: ([], 0)
+feed.recent_runs = lambda *a, **k: ([], 0)
 record_cmds = []
 feed.record_cmd = lambda cmd, key: (record_cmds.append(cmd["cmd"]), key)[1]
 feed.EVERY.update(fast=0.2, stock=0.2, works=0.2, recipes=1000)

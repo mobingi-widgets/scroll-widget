@@ -1591,7 +1591,9 @@
    "ms": 2575,
    "ok": true,
    "error": "",
-   "gained": null
+   "gained": null,
+   "char": "1650|?",
+   "who": "캐릭터A"
   },
   {
    "t": 1795751310.0,
@@ -1600,7 +1602,9 @@
    "ms": 6476,
    "ok": true,
    "error": "",
-   "gained": null
+   "gained": null,
+   "char": "1280|음유시인",
+   "who": "캐릭터B"
   },
   {
    "t": 1795751220.0,
@@ -1609,7 +1613,9 @@
    "ms": 1555,
    "ok": true,
    "error": "",
-   "gained": null
+   "gained": null,
+   "char": "1650|?",
+   "who": "캐릭터A"
   },
   {
    "t": 1795751130.0,
@@ -1618,7 +1624,9 @@
    "ms": 7130,
    "ok": true,
    "error": "",
-   "gained": null
+   "gained": null,
+   "char": null,
+   "who": null
   },
   {
    "t": 1795751040.0,
@@ -1627,7 +1635,9 @@
    "ms": 5662,
    "ok": true,
    "error": "",
-   "gained": null
+   "gained": null,
+   "char": "1280|음유시인",
+   "who": "캐릭터B"
   }
  ],
  "wings_spent_today": 150,
