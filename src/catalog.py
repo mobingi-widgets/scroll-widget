@@ -27,6 +27,9 @@ owns this file; other tools read it (tools/tasks/scrolls.py does). Change it wit
                                  it differs from the product (철괴(철 광석) -> 철괴)"}}
     Output per work is a floor (a great success gives more). A format 1 file is read as
     format 2 with no recipes.
+
+    (2026-11-29, optional in format 2) "report_exp": {item: [low, high]} - the life-skill EXP a board
+    report of that item gives, measured (it varies); the overlay's 보고 자동 체크 reads it (autocheck.py).
 """
 from __future__ import annotations
 
@@ -92,6 +95,16 @@ def shared():
 
 def alter_recipes():
     return load().get("alter_recipes", {})
+
+
+def skill(name):
+    return (load()["items"].get(name) or {}).get("skill")
+
+
+def report_exp(name):
+    """(low, high) EXP of a board report of the item, or None when not measured."""
+    r = (load().get("report_exp") or {}).get(name)
+    return (r[0], r[1]) if isinstance(r, list) and len(r) == 2 and all(isinstance(x, (int, float)) for x in r) else None
 
 
 def product_of_work(work_name):

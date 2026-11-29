@@ -624,6 +624,9 @@ function startFeed() {
         continue;
       }
       if (obj.type === 'order' && orderUi) orderUi.onFeed(obj);      // the order's events: toasts; the row's badge (page)
+      // 보고 자동 체크 (autocheck.py): a toast; the band keeps a line with 되돌리기 / the choice (page)
+      if (obj.type === 'auto-report') notify({ text: `자동 체크 · ${obj.item} 보고 +1${obj.char ? ` (${obj.char})` : ''} — 틀렸으면 위젯에서 되돌리기`, level: 'info', by: '자동 체크', sec: 12 });
+      if (obj.type === 'auto-ask') notify({ text: `${obj.skill} 보고가 보입니다 — 어느 품목인지 위젯에서 골라 주세요`, level: 'action', by: '자동 체크', sec: 20 });
       if (obj.type === 'snapshot' && orderUi) orderUi.onFeed(obj);
       if (obj.type === 'snapshot' && manualRefresh && manualRefresh.started) {
         refreshDone(obj.status === 'ok' ? '새로고침 완료' : `새로고침 실패 — ${STATUS_TEXT[obj.status] || obj.message || obj.status}`,

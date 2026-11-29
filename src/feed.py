@@ -20,6 +20,9 @@ stdout. It sends commands back as JSON lines on stdin:
     {"cmd": "order-run", "item": "...", "crafts": n, "key": "...", "consent": n}
                                                      craft it (orders.Order on a thread) -> {"type": "order"} events
     {"cmd": "order-stop"}                            멈춤 (stop_action, free)
+    보고 자동 체크 (autocheck.py, user 2026-11-29): {"type": "auto-report", "item", "id", "char"} - a report
+    recorded (+1, ✎ 자동 체크, widget_edits.jsonl); {"type": "auto-ask", "skill", "items"} - two fit, which?;
+    {"cmd": "auto-undo", "id": n}                    the overlay's 되돌리기 on one
     One order at a time. The snapshot carries the running one ("order") and, per item, what a
     right-click offers (items[].order); "connector" = ok | off (exit 5) | null (not known yet).
 
@@ -60,6 +63,7 @@ import catalog  # noqa: E402
 import game  # noqa: E402   free reads only - game.call refuses anything else
 import ledger  # noqa: E402   the materials arithmetic, shared with other tools
 import orders  # noqa: E402   게임 내 지시 (opt-in): crafting, through game.order only
+import autocheck  # noqa: E402   보고 자동 체크: a report read off the EXP and the stock (free reads)
 import paths  # noqa: E402
 import weekly_scrolls as ws  # noqa: E402
 from game import MMError, GameError, call, rows, ingredients, WING, PAID_COMMANDS  # noqa: E402
@@ -72,6 +76,7 @@ RUNS = paths.data_dir()
 # polling, in seconds - kept low on purpose (about 8 game calls a minute): the game is not
 # ours to load, and nothing here changes faster than this matters
 EVERY = {"fast": 30, "stock": 60, "works": 300, "recipes": 1800}
+EXP_EVERY = 10      # 보고 자동 체크: get_my_info alone, only while something could be reported now (autocheck.py)
 
 # Game data from catalog.json (the widget's item catalog), as module names; refreshed
 # when the file changes. Who makes what: the main gathers for everyone and crafts the
@@ -740,17 +745,25 @@ def stdin_reader():
     COMMANDS.put({"cmd": "quit"})   # the window went away
 
 
-RECORD_CMDS = ("report", "rename", "confirm", "merge")
+RECORD_CMDS = ("report", "rename", "confirm", "merge", "auto-undo")
 
 
 def record_cmd(cmd, key):
-    """report / rename / confirm / merge on the record - no game reads. -> the key after it (a merge may move it)."""
+    """report / rename / confirm / merge / auto-undo (되돌리기 on an automatic check) on the record - no game
+    reads. -> the key after it (a merge may move it)."""
     kind = cmd.get("cmd")
     record = ws.load()
     if kind == "report":
         if not (key and cmd.get("item") in ALL_ITEMS):
             return key
         ws.record_report(record, key, cmd["item"], int(cmd.get("delta", 1)))
+    elif kind == "auto-undo":
+        try:
+            eid = int(cmd.get("id"))
+        except (TypeError, ValueError):
+            return key
+        if not autocheck.undo(record, eid):
+            return key
     elif kind == "rename":
         ws.rename(record, cmd.get("key"), cmd.get("name") or "")
     elif kind == "confirm":
@@ -872,6 +885,38 @@ def main():
     last_saved = 0.0
     paused = False                 # {"cmd": "pause"}: hidden for want of a game window - no game reads
     connector = None               # ok | off (exit 5) - from the reads made anyway, never asked for on its own
+    autoc = autocheck.AutoCheck()  # 보고 자동 체크: the baseline between looks
+    armed = False                  # something is ready to report: look every EXP_EVERY s
+    due["exp"] = 0
+    cache["stock_at"] = None
+
+    def look(skills):
+        """보고 자동 체크 on a reading of the logged-in character's skills (autocheck.py). -> the record changed?
+        Only while the connector is open, for a confirmed character, with a stock read of the same chain."""
+        if not (key and fp and connector == "ok" and not record["chars"].get(key, {}).get("provisional")):
+            autoc.reset("not now")
+            return False
+        read = {}
+
+        def stock_now():
+            s, sc, acc = read_stock()
+            read.update(s=s, sc=sc, acc=acc)
+            return s
+        events, _ = autoc.look(time.time(), wings.day(time.time()), key, skills, record, cache["quests"],
+                               ws.crafted_load(record.get("week")), cache["recipes"], PER_WEEK,
+                               cache["stock"], cache["stock_at"], stock_now)
+        if read:
+            cache["stock"], cache["scrolls"], cache["account"], cache["stock_at"] = read["s"], read["sc"], read["acc"], time.time()
+        if autoc.started():
+            due["stock"] = 0           # a new chain: its own stock to compare with, now
+        changed = False
+        for ev in events:
+            if ev["type"] == "auto-report":
+                ev["id"] = autocheck.record_report(record, key, ev["item"], ev["rise"])
+                ev["char"] = record["chars"][key].get("name") or key
+                changed = True
+            emit(ev)
+        return changed
 
     while True:
         if paused:
@@ -883,6 +928,7 @@ def main():
                 return 0
             if kind == "resume":
                 paused = False
+                autoc.reset("paused")        # nothing was looked at meanwhile
                 for k in ("fast", "stock", "works"):
                     due[k] = 0
             elif kind == "notify":
@@ -939,7 +985,23 @@ def main():
                 if key and fp and not record["chars"].get(key, {}).get("provisional"):
                     if ws.observe(record, key, None, [i for i in cache["quests"] if i in ALL_ITEMS]):
                         dirty = True
+                if new_fp and same_char(new_fp, fp):       # (a loading frame's skills are not a reading)
+                    if look(cache["skills"]):
+                        dirty = True
+                else:
+                    autoc.reset("loading")
                 due["fast"] = now + (10 if pending_fp else EVERY["fast"])   # an unconfirmed character: look again soon
+                due["exp"] = now + EXP_EVERY
+            elif armed and now >= due["exp"]:
+                # 보고 자동 체크: something is ready - look at the skills between the usual reads (get_my_info only)
+                info = read_info()
+                new_fp = ws.fingerprint(info)
+                if new_fp and same_char(new_fp, fp):
+                    if look({s.get("DisplayName"): s for s in info.get("LivingSkills", []) or []}):
+                        dirty = True
+                else:
+                    autoc.reset("char")
+                due["exp"] = now + EXP_EVERY
             if now >= due["stock"]:
                 # Bag + storages and the wings balance, between two fingerprint reads:
                 # both are per character, so they count only if one character was on
@@ -951,6 +1013,7 @@ def main():
                 after = ws.fingerprint(read_info())
                 if same_char(before, after):
                     cache["stock"], cache["scrolls"], cache["account"] = stock, scrolls, account
+                    cache["stock_at"] = time.time()
                     if key and same_char(after, fp):
                         if ws.observe(record, key, scrolls):
                             dirty = True
@@ -975,6 +1038,7 @@ def main():
         except (MMError, GameError) as exc:
             if isinstance(exc, MMError) and exc.closed():
                 connector = "off"     # exit 5: the AI connector is closed (off in the game's settings - it turns itself off after a week unused - or no game)
+                autoc.reset("connector")     # reopened later: what happened meanwhile is not judged
             failures += 1
             status = "offline" if failures > 1 else "retry"   # one blip right after a report is normal
             message = str(exc)[:160]
@@ -1012,7 +1076,10 @@ def main():
         snap["order"] = order_state()
         emit(snap)
 
-        wait = max(1.0, min(due["fast"], due["stock"]) - time.time())
+        # 보고 자동 체크: look more often only while this character has something it could report now
+        armed = bool(key and fp and connector == "ok" and autocheck.ready_items(
+            record, key, cache["quests"], cache["stock"], ws.crafted_load(record.get("week")), PER_WEEK))
+        wait = max(1.0, min(due["fast"], due["stock"], due["exp"] if armed else float("inf")) - time.time())
         try:
             cmd = COMMANDS.get(timeout=wait)
         except queue.Empty:

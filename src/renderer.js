@@ -662,10 +662,48 @@ function charPrompts(box) {
   }
 }
 
+// 보고 자동 체크 (feed.py / autocheck.py): a report recorded by itself, kept here a while with 되돌리기; and a
+// report seen when two items of the skill fit - the user picks which
+const autos = [];                // { id, item, t }
+const autoAsks = [];             // { skill, items, t }
+const AUTO_KEEP_MS = 10 * 60000;
+function autoBanners(box) {
+  const now = Date.now();
+  for (const list of [autos, autoAsks]) for (let k = list.length - 1; k >= 0; k -= 1) if (now - list[k].t > AUTO_KEEP_MS) list.splice(k, 1);
+  for (const a of autos) {
+    const d = el('div', 'ask');
+    d.append(chip(`${a.item} 보고 ✓`, 'green', `자동 체크 — 납품으로 보이는 변화(스킬 경험치 +${fmt(a.rise)}${a.kind === 'gear' ? ', 재료 그대로' : ''})에 보고 1건을 기록했습니다`), ' ');
+    const undo = el('button', 'btn hit', '되돌리기');
+    undo.title = '이 자동 체크를 되돌립니다 (보고 −1)';
+    const no = el('button', 'btn hit', '×');
+    no.title = '닫기 (기록은 그대로)';
+    undo.onclick = () => { autos.splice(autos.indexOf(a), 1); window.widget.cmd({ cmd: 'auto-undo', id: a.id }); drawAsks(); };
+    no.onclick = () => { autos.splice(autos.indexOf(a), 1); drawAsks(); };
+    d.append(undo, no);
+    box.appendChild(d);
+  }
+  for (const q of autoAsks) {
+    const d = el('div', 'ask');
+    d.append(chip(`${q.skill} 보고?`, 'yellow', `${q.skill} 경험치가 납품만큼 올랐습니다 (+${fmt(q.rise)}) — 준비된 품목이 둘 이상이라 어느 쪽인지 골라 주세요`), ' ');
+    for (const item of q.items) {
+      const b = el('button', 'btn primary hit', item);
+      b.title = `${item} 보고 1건 기록`;
+      b.onclick = () => { autoAsks.splice(autoAsks.indexOf(q), 1); recentClick.set(item, Date.now()); window.widget.cmd({ cmd: 'report', item, delta: 1 }); drawAsks(); };
+      d.append(b, ' ');
+    }
+    const no = el('button', 'btn hit', '×');
+    no.title = '아님';
+    no.onclick = () => { autoAsks.splice(autoAsks.indexOf(q), 1); drawAsks(); };
+    d.append(no);
+    box.appendChild(d);
+  }
+}
+
 function drawAsks() {
   const box = $('banners');
   box.replaceChildren();
   charPrompts(box);
+  autoBanners(box);
   for (const item of asks) {
     const d = el('div', 'ask');
     d.append(chip(`${item} 보고?`, 'yellow', `${item}: 다 모은 퀘스트가 트래커에서 사라졌습니다 — 게시판에 보고하셨나요?`), ' ');
@@ -1008,6 +1046,14 @@ window.widget.onFeed((d) => {
   } else if (d.type === 'order') {
     running = d.phase === 'done' ? null : d;
     if (snap) drawItems();
+  } else if (d.type === 'auto-report') {
+    autos.push({ id: d.id, item: d.item, rise: d.rise, kind: d.kind, t: Date.now() });
+    recentClick.set(d.item, Date.now());     // (no "보고?" for it as well)
+    asks.delete(d.item);
+    drawAsks();
+  } else if (d.type === 'auto-ask') {
+    autoAsks.push({ skill: d.skill, items: d.items || [], rise: d.rise, t: Date.now() });
+    drawAsks();
   } else if (d.type === 'maybe_report') {
     const t = recentClick.get(d.item);
     if (!t || Date.now() - t > 180000) { asks.add(d.item); drawAsks(); }
