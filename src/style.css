@@ -224,6 +224,21 @@ tr.quiet td { opacity: .45; }
 #tab-store.short td.r { font-size: calc(var(--text) * 10px); padding: 1px 2px; }
 #tab-store td.name, #tab-store th:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #tab-store td.r { overflow: hidden; white-space: nowrap; }
+/* 계정 재료 (as 창고): fixed columns, the name ends in ..., the secured share as the row's bar, 할 일 as one icon in
+   the row's colour (renderer MAT_ICONS) - rows the auction took out entirely last, greyed */
+#tab-mats { --bar: rgba(23, 168, 138, .2); overflow-x: hidden; }
+#tab-mats table.mats { table-layout: fixed; }
+#tab-mats table.mats th.r { width: calc(var(--text) * 38px); }
+#tab-mats.short table.mats th.r { width: calc(var(--text) * 27px); }
+#tab-mats.short table.mats td.r { font-size: calc(var(--text) * 10px); padding: 1px 2px; }
+#tab-mats table.mats th.i { width: calc(var(--text) * 16px); padding: 1px 0; }
+#tab-mats table.mats td.name, #tab-mats table.mats th:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#tab-mats table.mats td.r { overflow: hidden; white-space: nowrap; }
+#tab-mats table.mats td.i { padding: 1px 0; text-align: center; }
+#tab-mats table.mats td.i.dim { color: var(--dim); }
+.micon { display: inline-block; width: calc(var(--text) * 12px); height: calc(var(--text) * 12px); vertical-align: -2px; }
+.micon svg { width: 100%; height: 100%; display: block; }
+#tab-mats tr.zero td { opacity: .35; }
 .rdot.blue { background: var(--sky); }
 #tab-store .chips.sub { margin-bottom: 3px; gap: 3px; }
 .pill.unnamed { background: #c98a1c; }

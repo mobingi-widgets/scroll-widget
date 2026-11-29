@@ -856,7 +856,11 @@
     ],
     "not_storable": false,
     "hint": "상급 통나무+ 채집 부산물",
-    "unsure": false
+    "unsure": false,
+    "mine": 0,
+    "cut": 0,
+    "cut_by": null,
+    "zero": false
    },
    {
     "name": "돌멩이",
@@ -880,7 +884,11 @@
     ],
     "not_storable": false,
     "hint": "석탄·철 광석·동 광석 채집 부산물",
-    "unsure": false
+    "unsure": false,
+    "mine": 12,
+    "cut": 0,
+    "cut_by": null,
+    "zero": false
    },
    {
     "name": "상급 가죽",
@@ -904,7 +912,11 @@
     ],
     "not_storable": false,
     "hint": null,
-    "unsure": false
+    "unsure": false,
+    "mine": 40,
+    "cut": 0,
+    "cut_by": null,
+    "zero": false
    },
    {
     "name": "상급 목재",
@@ -929,7 +941,11 @@
     ],
     "not_storable": false,
     "hint": null,
-    "unsure": false
+    "unsure": false,
+    "mine": 0,
+    "cut": 0,
+    "cut_by": null,
+    "zero": false
    },
    {
     "name": "상급 옷감",
@@ -953,7 +969,11 @@
     ],
     "not_storable": false,
     "hint": null,
-    "unsure": false
+    "unsure": false,
+    "mine": 3,
+    "cut": 0,
+    "cut_by": null,
+    "zero": false
    },
    {
     "name": "상급 통나무+",
@@ -977,7 +997,11 @@
     ],
     "not_storable": false,
     "hint": null,
-    "unsure": false
+    "unsure": false,
+    "mine": 160,
+    "cut": 0,
+    "cut_by": null,
+    "zero": false
    },
    {
     "name": "합금강괴",
@@ -1002,7 +1026,11 @@
     ],
     "not_storable": false,
     "hint": null,
-    "unsure": false
+    "unsure": false,
+    "mine": 0,
+    "cut": 0,
+    "cut_by": null,
+    "zero": false
    },
    {
     "name": "가죽+",
@@ -1033,7 +1061,11 @@
     ],
     "not_storable": false,
     "hint": null,
-    "unsure": false
+    "unsure": false,
+    "mine": 25,
+    "cut": 0,
+    "cut_by": null,
+    "zero": false
    },
    {
     "name": "강철괴",
@@ -1069,7 +1101,11 @@
     ],
     "not_storable": false,
     "hint": null,
-    "unsure": false
+    "unsure": false,
+    "mine": 0,
+    "cut": 0,
+    "cut_by": null,
+    "zero": false
    },
    {
     "name": "나무 진액",
@@ -1095,7 +1131,11 @@
     ],
     "not_storable": false,
     "hint": null,
-    "unsure": false
+    "unsure": false,
+    "mine": 12,
+    "cut": 0,
+    "cut_by": null,
+    "zero": false
    },
    {
     "name": "동 광석",
@@ -1121,7 +1161,11 @@
     ],
     "not_storable": false,
     "hint": null,
-    "unsure": false
+    "unsure": false,
+    "mine": 40,
+    "cut": 0,
+    "cut_by": null,
+    "zero": false
    },
    {
     "name": "목재+",
@@ -1149,7 +1193,11 @@
     ],
     "not_storable": false,
     "hint": null,
-    "unsure": false
+    "unsure": false,
+    "mine": 0,
+    "cut": 0,
+    "cut_by": null,
+    "zero": false
    },
    {
     "name": "상급 생가죽",
@@ -1175,7 +1223,11 @@
     ],
     "not_storable": false,
     "hint": null,
-    "unsure": false
+    "unsure": false,
+    "mine": 3,
+    "cut": 0,
+    "cut_by": null,
+    "zero": false
    },
    {
     "name": "상급 양털",
@@ -1201,7 +1253,11 @@
     ],
     "not_storable": false,
     "hint": null,
-    "unsure": false
+    "unsure": false,
+    "mine": 160,
+    "cut": 0,
+    "cut_by": null,
+    "zero": false
    },
    {
     "name": "상급 통나무",
@@ -1227,7 +1283,11 @@
     ],
     "not_storable": false,
     "hint": null,
-    "unsure": false
+    "unsure": false,
+    "mine": 0,
+    "cut": 0,
+    "cut_by": null,
+    "zero": false
    },
    {
     "name": "옷감+",
@@ -1254,7 +1314,11 @@
     ],
     "not_storable": false,
     "hint": null,
-    "unsure": false
+    "unsure": false,
+    "mine": 25,
+    "cut": 0,
+    "cut_by": null,
+    "zero": false
    },
    {
     "name": "타닌 가루",
@@ -1280,7 +1344,11 @@
     ],
     "not_storable": false,
     "hint": null,
-    "unsure": false
+    "unsure": false,
+    "mine": 0,
+    "cut": 0,
+    "cut_by": null,
+    "zero": false
    },
    {
     "name": "석탄",
@@ -1308,7 +1376,11 @@
     ],
     "not_storable": false,
     "hint": null,
-    "unsure": false
+    "unsure": false,
+    "mine": 12,
+    "cut": 0,
+    "cut_by": null,
+    "zero": false
    },
    {
     "name": "옷감",
@@ -1334,7 +1406,11 @@
     ],
     "not_storable": false,
     "hint": null,
-    "unsure": false
+    "unsure": false,
+    "mine": 40,
+    "cut": 0,
+    "cut_by": null,
+    "zero": false
    },
    {
     "name": "철괴",
@@ -1360,7 +1436,11 @@
     ],
     "not_storable": false,
     "hint": null,
-    "unsure": false
+    "unsure": false,
+    "mine": 0,
+    "cut": 0,
+    "cut_by": null,
+    "zero": false
    },
    {
     "name": "양털",
@@ -1390,7 +1470,11 @@
     ],
     "not_storable": false,
     "hint": null,
-    "unsure": false
+    "unsure": false,
+    "mine": 3,
+    "cut": 0,
+    "cut_by": null,
+    "zero": false
    },
    {
     "name": "철 광석",
@@ -1416,7 +1500,11 @@
     ],
     "not_storable": false,
     "hint": null,
-    "unsure": false
+    "unsure": false,
+    "mine": 160,
+    "cut": 0,
+    "cut_by": null,
+    "zero": false
    }
   ],
   "pooled": [
@@ -1427,7 +1515,8 @@
     "crafts": 33,
     "account": 12,
     "main": 0,
-    "per": 1
+    "per": 1,
+    "mine": 10
    },
    {
     "item": "마법 유탄 부품",
@@ -1436,7 +1525,8 @@
     "crafts": 0,
     "account": 160,
     "main": 0,
-    "per": 5
+    "per": 5,
+    "mine": 10
    }
   ],
   "main": "캐릭터A",
@@ -1751,7 +1841,8 @@
   "auction": [
    "합금강괴",
    "상급 옷감",
-   "상급 가죽"
+   "상급 가죽",
+   "상급 목재"
   ],
   "target": 6
  }

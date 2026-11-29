@@ -98,7 +98,7 @@ CAT = None
 
 def refresh_catalog():
     global CAT, SCROLLS, PER_WEEK, PREFIX, QUEST_SUFFIX, TOWN, ROUTE, TOWN_ORDER, SHARED, NOT_STORABLE, ACCOUNT
-    global BYPRODUCT, TOP_LEVEL, DEFAULT_GOAL, CONSUMABLE, ALL_ITEMS
+    global BYPRODUCT, TOP_LEVEL, DEFAULT_GOAL, CONSUMABLE, ALL_ITEMS, AUCTION
     c = catalog.load()
     if c is CAT:
         return False
@@ -122,6 +122,8 @@ def refresh_catalog():
     # does, so its count is unknown off the tracker
     CONSUMABLE = set(SHARED)
     ALL_ITEMS = list(c["items"])
+    # intermediates bought at the auction instead of made (창고 · 재료 tabs' switches); 강철괴 cannot be traded
+    AUCTION = tuple(c.get("auction") or ("합금강괴", "상급 옷감", "상급 가죽"))
     return True
 
 
@@ -466,12 +468,16 @@ def remember_holdings(record, key, stock, account, recipes):
     return True
 
 
-def all_materials(record, key, recipes, stock, account, works=None):
+def all_materials(record, key, recipes, stock, account, works=None, places=None):
     """Every character's remaining quests, netted top down (ledger.demand + ledger.net).
 
     The main's own stock and altering queue can be read only while the main is logged
     in; otherwise the last look (holdings / incoming in the record) stands in, and if
     there never was one, shortfalls the main's bag could cover are only "maybe".
+    Each row (and pooled product) also gets (user 2026-11-29, the 계정 재료 tab):
+      mine    the logged-in character's bag + character storage (places - the read already made)
+      cut     how much of its need a material bought at the auction took away (cut_by: which one)
+      zero    no need left because of that - kept, listed last (greyed) so what was taken out shows
     """
     if not recipes or not record["chars"]:
         return None
@@ -484,7 +490,33 @@ def all_materials(record, key, recipes, stock, account, works=None):
     main_known = main_live or bool(mc.get("holdings_at"))
     incoming = (works if main_live and works is not None else dict(mc.get("incoming") or {}))
     rows_out = ledger.net(d["main"], d["alt"], main_own, account, incoming, d["users"], main_known, bought=STORE["bought"])
-    return {"rows": rows_out, "pooled": d["pooled"], "main": mc.get("name") or main, "main_live": main_live,
+    for r in rows_out:
+        r["cut"], r["cut_by"], r["zero"] = 0, None, False
+    if STORE["bought"]:
+        # what the auction took out: the same netting without it, row by row
+        free = ledger.net(d["main"], d["alt"], main_own, account, incoming, d["users"], main_known)
+        under = {}
+        for b in sorted(STORE["bought"]):
+            for m in ledger.order_down([b])[0]:
+                if m != b:
+                    under.setdefault(m, b)
+        mine_rows = {r["name"]: r for r in rows_out}
+        for f in free:
+            r = mine_rows.get(f["name"])
+            if r is None:                              # gone altogether: kept as a zero row
+                r = {**f, "need": 0, "need_main": 0, "need_alt": 0, "direct": 0, "from_parents": {}, "short": 0,
+                     "move": 0, "alter_runs": 0, "alter_secs": 0, "unsure": False, "bought": False}
+                rows_out.append(r)
+            r["cut"] = max(f["need"] - r["need"], 0)
+            r["cut_by"] = under.get(f["name"]) if r["cut"] else None
+    for r in rows_out:
+        r["zero"] = r["need"] == 0 and r["cut"] > 0
+    pl = places or {}
+    inv, own = pl.get("inventory") or {}, pl.get("character_storage") or {}
+    for r in rows_out:
+        r["mine"] = inv.get(r["name"], 0) + own.get(r["name"], 0)
+    pooled = [{**p, "mine": inv.get(p["item"], 0) + own.get(p["item"], 0)} for p in d["pooled"]]
+    return {"rows": rows_out, "pooled": pooled, "main": mc.get("name") or main, "main_live": main_live,
             "main_known": main_known, "incoming_at": None if main_live else mc.get("incoming_at"),
             "main_seen": mc.get("holdings_at"), "target": d["target"], "unseen": d["unseen"]}
 
@@ -493,7 +525,6 @@ def all_materials(record, key, recipes, stock, account, works=None):
 
 # bought at the auction instead of made (the tab's switches, kept by the overlay - {"cmd": "store-bought"}): its own
 # need stays, its inputs are not asked for on its account - here and in the 재료 tab's netting alike
-AUCTION = ("합금강괴", "상급 옷감", "상급 가죽")
 STORE = {"bought": set()}
 
 
@@ -1319,7 +1350,8 @@ def main():
 
         snap = build(record, key, cache["recipes"], cache["stock"], cache["scrolls"],
                      cache["quests"], cache["skills"], tracker, cache["account"], ws.crafted_load(record.get("week")))
-        snap["all_materials"] = all_materials(record, key, cache["recipes"], cache["stock"], cache["account"], cache["works"])
+        snap["all_materials"] = all_materials(record, key, cache["recipes"], cache["stock"], cache["account"], cache["works"],
+                                              cache.get("places"))
         snap["store"] = store_view(record, key, cache["recipes"], cache["stock"], cache["account"], cache["places"])
         snap["wings"] = cache["wings"]
         snap["wings_daily"] = wings.summary(record, key, time.time())

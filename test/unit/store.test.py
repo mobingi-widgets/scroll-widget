@@ -88,7 +88,7 @@ check("view: shared products first", v["rows"][0]["shared"])
 check("view: another character's last seen holdings (보조 강철괴 12)", any(o["name"] == "보조" and o["n"] == 12 for o in rw["강철괴"]["others"]))
 v2 = feed.store_view(record(), KEY, RECIPES, {}, {"강철괴": 600}, {"account_storage": {"강철괴": 600}})
 check("view: all in account storage -> no dot anywhere", v2["dot"] is False)
-check("view: the auction choices offered, none on", v["auction"] == ["합금강괴", "상급 옷감", "상급 가죽"] and v["bought"] == [])
+check("view: the auction choices offered (catalog auction: + 상급 목재), none on", v["auction"] == ["합금강괴", "상급 옷감", "상급 가죽", "상급 목재"] and v["bought"] == [])
 check("view: a row with a need has no reason (why)", rw["강철괴"]["why"] is None)
 feed.STORE["bought"] = {"합금강괴"}
 rb = {x["name"]: x for x in feed.store_view(record(), KEY, RECIPES, {}, {}, {})["rows"]}
@@ -105,6 +105,23 @@ check(f"유탄 부품 {per} in the bag = this character's unreported share: kept
 p = sv(per + 20)
 check("...20 over that share: red (the over part is to move)", p["keep"] == per and p["dot"] and not p["blue"], json.dumps(p, ensure_ascii=False))
 feed.STORE["bought"] = set()
+
+# all_materials (계정 재료 tab): mine = this character's bag + character storage; what the auction took out
+pl = {"inventory": {"강철괴": 40}, "character_storage": {"강철괴": 5, "합금강괴": 3}, "account_storage": {"강철괴": 100}}
+feed.STORE["bought"] = set()
+a0 = {r["name"]: r for r in feed.all_materials(record(), KEY, RECIPES, {"강철괴": 145, "합금강괴": 3}, {"강철괴": 100}, None, pl)["rows"]}
+check("all_materials: mine = bag + character storage (강철괴 40 + 5, 합금강괴 3), nothing cut", a0["강철괴"]["mine"] == 45 and a0["합금강괴"]["mine"] == 3
+      and all(r["cut"] == 0 and not r["zero"] for r in a0.values()), json.dumps({k: [v["mine"], v["cut"]] for k, v in a0.items()}, ensure_ascii=False))
+feed.STORE["bought"] = {"합금강괴"}
+a1 = {r["name"]: r for r in feed.all_materials(record(), KEY, RECIPES, {"강철괴": 145, "합금강괴": 3}, {"강철괴": 100}, None, pl)["rows"]}
+feed.STORE["bought"] = set()
+check("...합금강괴 bought: its own row keeps its need; 강철괴 loses what went into it (cut, by 합금강괴)",
+      a1["합금강괴"]["need"] == a0["합금강괴"]["need"] and a1["합금강괴"]["cut"] == 0
+      and a1["강철괴"]["cut"] == a0["강철괴"]["need"] - a1["강철괴"]["need"] > 0 and a1["강철괴"]["cut_by"] == "합금강괴" and not a1["강철괴"]["zero"],
+      json.dumps({k: [v["need"], v["cut"], v["cut_by"]] for k, v in a1.items()}, ensure_ascii=False))
+gone = [k for k, v in a1.items() if v["zero"]]
+check("...a material only under 합금강괴: kept as a zero row (need 0, cut = its old need), not dropped",
+      gone and all(a1[k]["need"] == 0 and a1[k]["cut"] == a0[k]["need"] and a1[k]["cut_by"] == "합금강괴" for k in gone), json.dumps(gone, ensure_ascii=False))
 
 print(f"{n} checks")
 print("ALL OK" if ok else "SOME FAILED")

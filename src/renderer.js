@@ -899,40 +899,117 @@ function drawMats() {
   box.appendChild(t);
 }
 
+// 계정 재료 (user 2026-11-29, as the 창고 tab): every character's remaining quests, netted (feed all_materials).
+// Columns 재료 · 필요 · 캐릭 (the logged-in character's bag + character storage) · 계정, and 할 일 as one icon (MAT_ICONS,
+// one colour - the row's; the full words in the tooltip). The row's background bar = what is secured (계정 + 본캐) of
+// this week's remaining need, a layer per 100 % (barLayers). The main's own count only in the tooltip. Rows whose need
+// the auction switches took away entirely: last, greyed. No sideways scroll (fixed columns, the name ends in ...).
+const MAT_ICONS = {
+  gather: '<path d="M3 13l7-7"/><path d="M5.5 3.5c3-1.6 6.2-.9 8 1.8-2.4-.7-4.6-.4-6.5 1"/>',
+  alter: '<path d="M12.1 7.1L14.2 7.2 14.2 8.8 12.1 8.9 11.5 10.3 13 11.8 11.8 13 10.3 11.5 8.9 12.1 8.8 14.2 7.2 14.2 7.1 12.1 5.7 11.5 4.2 13 3 11.8 4.5 10.3 3.9 8.9 1.8 8.8 1.8 7.2 3.9 7.1 4.5 5.7 3 4.2 4.2 3 5.7 4.5 7.1 3.9 7.2 1.8 8.8 1.8 8.9 3.9 10.3 4.5 11.8 3 13 4.2 11.5 5.7z"/><circle cx="8" cy="8" r="1.8"/>',
+  craft: '<path d="M2.5 13.5l6.2-6.2"/><path d="M7.2 3.2l3-1.4 4.2 4.2-1.4 3-2.1-2.1-1.6 1.6-2.2-2.2 1.6-1.6z"/>',
+  move: '<path d="M2.5 8.5v5h11v-5"/><path d="M8 11V2.5M5 5.5l3-3 3 3"/>',
+  wait: '<path d="M4 2h8M4 14h8M5 2c0 3.5 6 3.5 6 6s-6 2.5-6 6M11 2c0 3.5-6 3.5-6 6s6 2.5 6 6"/>',
+  bought: '<path d="M2.5 8.2V2.5h5.7l6 6-5.7 5.7z"/><circle cx="5.4" cy="5.4" r="1"/>',
+  ok: '<path d="M3 8.5l3.2 3.2L13 4.8"/>',
+};
+const MAT_WORDS = { gather: '채집 · 구매', alter: '개조', craft: '제작', move: '계정 창고로 옮기기', wait: '개조 진행 중 — 끝나면 충족', bought: '경매 구매', ok: '충분' };
+function matIcon(kind) {
+  const s = span(`micon ${kind}`);
+  s.innerHTML = `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">${MAT_ICONS[kind]}</svg>`;
+  return s;
+}
+window.__matIcons = () => Object.keys(MAT_ICONS).map((k) => [k, MAT_WORDS[k], matIcon(k).outerHTML]);   // (the picture of them)
+
+// what to do with a row: one kind (its icon), its colour, the words
+function matTodo(r, mainKnown) {
+  const lines = [];
+  let kind = 'ok';
+  let cls = 'good';
+  if (r.bought) { kind = 'bought'; cls = 'good'; lines.push('경매로 삼 — 하위 재료는 이 몫을 빼고 셈'); }
+  if (r.alter_runs) {
+    kind = 'alter'; cls = 'hot';
+    lines.push(`부족 ${fmt(r.short)} → 개조 ${r.alter_runs}회${r.alter_known ? '' : '?'}` + (r.facility ? ` (${r.facility}` + (r.alter_secs ? `, 약 ${hms(r.alter_secs)}` : '') + ')' : '')
+      + (r.alter_known ? '' : ' — 투입 재료를 아직 몰라 하위 재료가 빠졌습니다'));
+  } else if (r.short && !r.bought) {
+    kind = 'gather'; cls = r.unsure ? 'hot' : 'bad';
+    lines.push(r.unsure ? `부족 ${fmt(r.short)}? — 본캐 보유를 아직 몰라 0으로 셉니다` : `부족 ${fmt(r.short)} — 채집하거나 구매`);
+    if (r.hint) lines.push(r.hint);
+  } else if (r.move) {
+    kind = 'move'; cls = 'hot';
+  } else if (r.incoming && r.need > r.account + r.main) {
+    kind = 'wait'; cls = 'good'; lines.push(`개조 중인 ${fmt(r.incoming)}개가 끝나면 충족`);
+  }
+  if (r.move) lines.push(`본캐 가방에서 계정 창고로 ${fmt(r.move)}개`);
+  if (!lines.length) lines.push(mainKnown ? '이미 충분' : '충분(본캐 보유 미확인)');
+  return { kind, cls, lines };
+}
+
 function drawAllMats(box) {
   const A = snap.all_materials;
   if (!A) { box.appendChild(el('div', 'empty', '레시피 읽는 중')); return; }
-  // who the main is, when its bag was last seen, how many characters are unseen:
-  // header tooltips, not rows of their own
-  const mainState = A.main_live ? '접속 중'
-    : A.main_seen ? `마지막 확인 ${String(A.main_seen).slice(5, 16)}`
-      : '아직 못 봄 — 그동안 0으로 셉니다';
-  const t = el('table');
+  if (snap.store) box.appendChild(auctionSwitch(snap.store));
+  const mainKnown = !!(A.main_live || A.main_seen);
+  const mainState = A.main_live ? '접속 중' : A.main_seen ? `마지막 확인 ${String(A.main_seen).slice(5, 16)}` : '아직 못 봄 — 그동안 0으로 셉니다';
+  const short = innerWidth < 260 * textScale();
+  box.classList.toggle('short', short);
+  const num = (v) => (!v ? '·' : !short && v < 10000 ? fmt(v) : kNum(v));
+  const pct = (x) => `${Math.round(x * 100)}%`;
+  const me = (snap.char && snap.char.name) || '접속 캐릭터';
+  const t = el('table', 'mats');
   const h = el('tr');
   for (const [txt, cls, tip] of [
-    ['재료', '', '·n = 쓰는 품목 수 · ◆ = 본캐가 전원 몫을 만드는 품목 · ↳ = 위 재료의 개조 재료'],
-    ['필요', 'r', `${A.target}명 전체 · 대성공 없는 최악 기준` +
+    ['재료', '', `${A.target}명 전체 — 이번 주 남은 퀘스트의 재료 · ◆ = 본캐가 전원 몫을 만드는 품목 · ↳ = 위 재료의 개조 재료\n막대 = 확보율: (계정 + 본캐) ÷ 필요 — 이번 주 남은 양 기준(창고 탭은 한 주 전체) · 100%마다 한 겹 더 진하게` +
       (A.unseen ? `\n이번 주에 아직 안 본 ${A.unseen}명은 14종 모두 남은 것으로 셉니다` : '')],
+    ['필요', 'r', '이번 주 남은 양 · 대성공 없는 최악 기준'],
+    ['캐릭', 'r', `지금 접속한 캐릭터(${me})의 가방 + 캐릭터 창고`],
     ['계정', 'r', '계정 창고 — 보조는 여기 것만 씀'],
-    [A.main_live || A.main_seen ? '본캐' : '본캐?', 'r', `본캐 ${A.main}: 가방 + 캐릭터 창고\n${mainState}`],
-    ['할 일', 'r', '−n = 부족 · →n = 본캐 가방에서 계정 창고로 · ? = 본캐 보유 미확인 · 제작 n = 본캐 제작 횟수']]) {
+    ['', 'i', `할 일 — ${Object.keys(MAT_ICONS).map((k) => MAT_WORDS[k]).join(' · ')}\n본캐 ${A.main}: ${mainState} (보유는 행 툴팁에)`]]) {
     const th = el('th', cls, txt);
     th.title = tip;
     h.appendChild(th);
   }
   t.appendChild(h);
-  // shared products first, as rows in the same columns
+  const row = (name, cls, need, mine, acc, secured, todo, tip) => {
+    const tr = el('tr', cls);
+    if (need && secured > 0) tr.style.backgroundImage = barLayers(secured / need);
+    const ic = el('td', `i ${todo.cls}`);
+    ic.appendChild(matIcon(todo.kind));
+    tr.append(name, el('td', 'r', need ? num(need) : '·'), el('td', 'r', num(mine)), el('td', 'r', num(acc)), ic);
+    setTip(tr, tip);
+    return tr;
+  };
+  // shared products first
   for (const p of A.pooled) {
-    const tr = el('tr', 'pooled');
-    const n = el('td', 'it nw', `◆ ${p.item.split(' ').pop()}`);   // last word; the full name is in the tooltip
-    n.title = `${p.item} — 본캐가 전원 몫을 만듭니다 (1회 ${p.per}개)`;
-    const todo = p.crafts ? el('td', 'r hot nw', `제작 ${p.crafts}`) : el('td', 'r good', '✓');
-    todo.title = p.crafts ? `${fmt(p.want - p.made)}개 더 — 제작 ${p.crafts}회` : '이미 충분';
-    tr.append(n, el('td', 'r', fmt(p.want)), el('td', 'r', fmt(p.account)), el('td', 'r', A.main_live || A.main_seen ? fmt(p.main) : '?'), todo);
-    t.appendChild(tr);
+    const n = el('td', 'name', `◆ ${p.item}`);
+    const todo = p.crafts ? { kind: 'craft', cls: 'hot', lines: [`${fmt(p.want - p.made)}개 더 — 제작 ${p.crafts}회 (1회 ${p.per}개)`] } : { kind: 'ok', cls: 'good', lines: ['이미 충분'] };
+    t.appendChild(row(n, 'pooled', p.want, p.mine, p.account, p.made, todo, {
+      title: p.item, sub: `확보 ${pct(p.want ? p.made / p.want : 1)} · 이번 주 남은 양 기준`,
+      rows: [['필요', fmt(p.want)], ['계정 창고', fmt(p.account)], ['본캐', mainKnown ? fmt(p.main) : '?'], [me, fmt(p.mine)]],
+      note: ['본캐가 전원 몫을 만듭니다', ...todo.lines].join('\n'),
+    }));
   }
   if (!A.rows.length && !A.pooled.length) { box.appendChild(el('div', 'empty', '남은 재료 없음')); return; }
-  for (const r of A.rows) t.appendChild(ledgerRow(r, 'all', A.main_live || A.main_seen));
+  const rows = [...A.rows.filter((r) => !r.zero), ...A.rows.filter((r) => r.zero)];
+  for (const r of rows) {
+    const n = el('td', 'name', (r.level ? '↳' : '') + r.name + (r.users.length > 1 ? ` ·${r.users.length}` : ''));
+    if (r.level) n.style.paddingLeft = `${2 + r.level * 4}px`;
+    const todo = r.zero ? { kind: 'ok', cls: 'dim', lines: [] } : matTodo(r, mainKnown);
+    const secured = r.account + (mainKnown ? r.main : 0);
+    const note = [...todo.lines];
+    if (r.cut) note.push(`${r.cut_by} 경매 구매로 ${fmt(r.cut)} 빠짐${r.zero ? ' — 이번 주 필요 없음' : ''}`);
+    if (r.direct) note.push(`직속 ${fmt(r.direct)} (본캐 몫 ${fmt(r.need_main - Object.values(r.from_parents).reduce((a, b) => a + b, 0))} · 보조 몫 ${fmt(r.need_alt)})`);
+    for (const [p, q] of Object.entries(r.from_parents)) note.push(`${p} 개조에 ${fmt(q)}`);
+    if (r.not_storable) note.push('계정 창고 불가 — 본캐 보유분만 셈');
+    note.push(`쓰는 곳: ${r.users.join(', ')}`);
+    t.appendChild(row(n, `${r.level ? 'sub' : ''}${r.zero || r.cut ? ' quiet' : ''}${r.zero ? ' zero' : ''}`, r.need, r.mine, r.account, secured, todo, {
+      title: r.name,
+      sub: r.need ? `확보 ${pct(secured / r.need)} · 이번 주 남은 양 기준` : '이번 주 필요 없음',
+      rows: [['필요', fmt(r.need)], ['계정 창고', fmt(r.account)], ['본캐', mainKnown ? fmt(r.main) : '?'], [me, fmt(r.mine)],
+        ...(r.incoming ? [['개조 진행 중', `+${fmt(r.incoming)}`]] : [])],
+      note: note.join('\n'),
+    }));
+  }
   box.appendChild(t);
 }
 
@@ -1079,7 +1156,7 @@ const kNum = (v) => (v < 1000 ? String(v) : v < 10000 ? `${Math.floor(v / 100) /
 // past BAR_LAYERS the last layer stays full - the exact value is in the tooltip
 const BAR_LAYERS = 4;
 let storeShort = null;
-addEventListener('resize', () => { if (snap && snap.store && (innerWidth < 260 * textScale()) !== storeShort) kept(drawStore); });
+addEventListener('resize', () => { if (snap && snap.store && (innerWidth < 260 * textScale()) !== storeShort) kept(() => { drawStore(); drawMats(); }); });
 function barLayers(ratio) {
   const out = [];
   for (let i = 0; i < BAR_LAYERS && ratio > i; i++) {
@@ -1087,6 +1164,19 @@ function barLayers(ratio) {
     out.unshift(`linear-gradient(to right, var(--bar) ${f.toFixed(1)}%, transparent ${f.toFixed(1)}%)`);
   }
   return out.join(', ');
+}
+// the auction switches (창고 and 계정 재료 tabs - one setting, cfg.storeBought in main.js: either one turns it for both)
+function auctionSwitch(S) {
+  const sw = el('div', 'chips sub auction');
+  sw.appendChild(span('dim', '경매 구매'));
+  for (const name of S.auction) {
+    const on = S.bought.includes(name);
+    const c = chip(name, `hit ${on ? 'teal' : 'off'}`, on ? `${name}: 경매로 삼 — 그 하위 재료는 이 몫을 빼고 셉니다(창고 · 재료 탭 같이) · 누르면 끔`
+      : `${name}를 경매로 산다면 — 누르면 그 하위 재료 필요량에서 이 몫을 뺍니다`);
+    c.onclick = () => window.widget.ui('store-bought', name);
+    sw.appendChild(c);
+  }
+  return sw;
 }
 function drawStore() {
   const box = $('tab-store');
@@ -1100,16 +1190,7 @@ function drawStore() {
     tabBtn.title = S && S.dot ? '창고 — 계정 창고로 옮길 수 있는 재료가 가방·캐릭터 창고에 있음' : '창고 — 인벤 · 캐릭터 창고 · 계정 창고 · 비축율';
   }
   if (!S) { box.appendChild(el('div', 'empty', '레시피 읽는 중')); return; }
-  const sw = el('div', 'chips sub');
-  sw.appendChild(span('dim', '경매 구매'));
-  for (const name of S.auction) {
-    const on = S.bought.includes(name);
-    const c = chip(name, `hit ${on ? 'teal' : 'off'}`, on ? `${name}: 경매로 삼 — 그 하위 재료는 이 몫을 빼고 셉니다(재료 탭도) · 누르면 끔`
-      : `${name}를 경매로 산다면 — 누르면 그 하위 재료 필요량에서 이 몫을 뺍니다`);
-    c.onclick = () => window.widget.ui('store-bought', name);
-    sw.appendChild(c);
-  }
-  box.appendChild(sw);
+  box.appendChild(auctionSwitch(S));
   // no sideways scroll at any width / 글자 % (user 2026-11-29): the name takes what is left and ends in ...; the
   // 비축율 is the row's background bar (BAR_LAYERS, a layer per 100 % from the same start, each darker); the
   // numbers short (1.2k) when narrow; the exact values in the row's tooltip
@@ -1299,7 +1380,7 @@ window.widget.onFeed((d) => {
     // 글자 % (1.6.0): the reading text only (style.css --text); lines grow, the list fits again
     if (d.text) {
       document.documentElement.style.setProperty('--text', String(d.text / 100));
-      if (snap && snap.store) kept(drawStore);      // its short numbers go by width and 글자 %
+      if (snap && snap.store) kept(() => { drawStore(); drawMats(); });   // short numbers go by width and 글자 %
       fitTab(); placeBubble();
     }
   } else if (d.type === 'width') {
