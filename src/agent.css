@@ -1,0 +1,9 @@
+/* The "AI 에이전트 연결" card (agent.html) - on the update window's card (shared/update.css), with the text to copy */
+#lead { margin: 0 0 6px; color: #cfcabe; }
+#prompt {
+  margin: 0 0 12px; padding: 8px 10px; border-radius: 8px; background: rgba(255,255,255,.05); border: 1px solid rgba(255,255,255,.08);
+  font: 12px/1.5 Consolas, "Malgun Gothic", monospace; color: #e7e3da; white-space: pre-wrap; word-break: break-all;
+  user-select: text; cursor: text;
+}
+#copy { min-width: 86px; }
+#copy.done { background: #17a88a; border-color: #17a88a; color: #fff; }

@@ -22,6 +22,7 @@ const dockLib = require('./shared/dock');
 const ctxLib = require('./shared/ctxmenu');
 const updater = require('./shared/updater');
 const consent = require('./shared/consent');
+const agentLib = require('./agent-ui');
 const toastLib = require('./shared/toast-ui');
 const hitpoll = require('./shared/hitpoll');
 const lockLib = require('./shared/lock');
@@ -66,6 +67,17 @@ function makeUpdateUi() {
     quit: () => app.quit(),
     zoom: () => baseZoom,                  // the update window reads at the overlay's text size
   });
+}
+
+// ☰ → AI 에이전트 연결 (agent-ui.js, user 2026-11-29): what an agent can do through src/widget.py, and the text to
+// paste into one - with this copy's own path and the Python the feed runs with. Made on first use.
+let agentUi = null;
+function agentCard() {
+  if (!agentUi) {
+    agentUi = agentLib.create({ root: ROOT, python: process.env.MOBINGI_PYTHON, title: '주간 납품 위젯',
+      zoom: () => baseZoom, near: () => gameRectDip(), avoid: overlayRects });
+  }
+  agentUi.open();
 }
 
 
@@ -396,8 +408,8 @@ function raise() {
   win.setAlwaysOnTop(true, 'screen-saver');
   win.moveTop();
   // the update window and the notice stay above the overlay (1.6.2, user report: covered within 2 s);
-  // with either up, the tooltip and a toast go back above them
-  const up = [uui && uui.keepTop(), consent.keepTop(), orderUi && orderUi.keepTop()];
+  // with either up, the tooltip and a toast go back above them (the AI 에이전트 연결 card too)
+  const up = [uui && uui.keepTop(), consent.keepTop(), orderUi && orderUi.keepTop(), agentUi && agentUi.keepTop()];
   if (up.some(Boolean)) {
     for (const w of [tipWin, toast && toast.window()]) if (w && !w.isDestroyed() && w.isVisible()) w.moveTop();
   }
@@ -839,6 +851,7 @@ function menuItems() {
     type: 'bar', end: { id: 'quit', icon: 'power', text: '종료', label: '종료' },
     buttons: [
       { id: 'notice', icon: 'info', label: '이용 안내 보기' },
+      { id: 'agent', icon: 'agent', label: 'AI 에이전트 연결' },
       { id: 'reset-pos', icon: 'locate', label: '위치 초기화', tip: '위치 초기화 · 옮기려면 ☰를 끕니다' },
       ...(autostart ? [autostart.button()] : []),     // 부팅 시 자동 실행 (autostart.js)
       ...(toast ? toast.barButtons() : []),            // 알림 등급 · 시험 알림
@@ -874,6 +887,7 @@ function menuAct(id, opt) {
     case 'lockshrink': saveCfg({ lockShrink: opt === 'on' }); place(); toPage(windowState()); return true;
     case 'opacity': setOpacity(Number(opt)); return true;
     case 'notice': consent.ask({ dir: __dirname, iconDir: ASSETS, title: NOTICE_TITLE, mode: 'view', zoom: baseZoom, avoid: overlayRects, near: gameRectDip }); return false;
+    case 'agent': agentCard(); return false;
     case 'quit': app.quit(); return false;
     default: return false;
   }

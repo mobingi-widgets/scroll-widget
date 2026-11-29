@@ -14,6 +14,7 @@ const ICONS = {
   recipe: '<path d="M4 1.8h5.4L12 4.4v9.8H4z"/><path d="M9.4 1.8v2.6H12"/><path d="M6 7.6h4M6 10.2h4"/>',
   power: '<path d="M8 2v5.5"/><path d="M4.6 4.4a5.2 5.2 0 1 0 6.8 0"/>',
   boot: '<rect x="1.5" y="2.5" width="13" height="9" rx="1.5"/><path d="M8 11.5v2.3M5.4 14h5.2"/><path d="M6.7 5.1l3.1 1.9-3.1 1.9z"/>',   // the PC starts it
+  agent: '<rect x="1.5" y="2.5" width="13" height="11" rx="2"/><path d="M4.4 6.3l2.4 2-2.4 2"/><path d="M8.6 10.4h3"/>',   // a command line (AI 에이전트 연결)
 };
 
 function el(tag, cls, text) {

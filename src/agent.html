@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'">
+<title>AI 에이전트 연결</title>
+<link rel="stylesheet" href="shared/update.css">
+<link rel="stylesheet" href="agent.css">
+</head>
+<body>
+<div id="card">
+  <h1 id="title">AI 에이전트 연결</h1>
+  <ul id="warn">
+    <li>할 수 있는 것: 현황 읽기 · 놓친 개수 고치기 · 알림 띄우기</li>
+    <li>게임은 건드리지 않습니다 (정령의 날개를 쓰지 않음)</li>
+    <li>고친 것은 기록에 남고, 되돌릴 수 있습니다</li>
+  </ul>
+  <p id="lead">아래 글을 AI 에이전트에 붙여넣으세요 · 이 PC에서 명령을 실행할 수 있는 에이전트</p>
+  <div id="prompt"></div>
+  <div id="row">
+    <span class="grow"></span>
+    <button id="close" class="ghost">닫기</button>
+    <button id="copy" class="primary">복사하기</button>
+  </div>
+</div>
+<script src="shared/cardsize.js"></script>
+<script src="agent.js"></script>
+</body>
+</html>
