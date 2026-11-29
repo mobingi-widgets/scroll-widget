@@ -24,7 +24,8 @@ const cardwin = require('./shared/cardwin');
 const { clearOf } = require('./shared/dock');
 
 // the kinds of orders and their consent editions - craft's is game.py's ORDER_EDITION (a test compares them)
-const KINDS = { craft: { edition: 1, label: '제작' } };
+// (alter: 가공 from a material row; gather: 채집 - 개발담당 2's, its card text in order.js CONSENT_TEXT.gather)
+const KINDS = { craft: { edition: 1, label: '제작' }, alter: { edition: 1, label: '가공' }, gather: { edition: 1, label: '채집' } };
 const ORDER_EDITION = KINDS.craft.edition;
 const COST = 5;                   // 정령의 날개 per call (the game's price)
 const W = 400;                    // the card's width (CSS px)
@@ -81,21 +82,64 @@ function rowMenu(s) {
   return items;
 }
 
-// The ☰ lines: the running order with its 멈춤; what is agreed, with 철회 (nothing agreed: no line).
+// A material row's right-click (창고 · 계정 재료 tabs, user 2026-11-29): 가공 1회 / 최대 N회 on an intermediate,
+// 제작 1회 / 최대 N개 on a shared product - greyed with the reason (재료 부족 · 대기열 가득 · …), never hidden. -> items
+// s: { name, offers: { alter, craft } (feed mat_orders), consents, connector, status, order (ours), driver (another's), extra }
+function matMenu(s) {
+  const of = s.offers || {};
+  const a = of.alter;
+  const c = of.craft;
+  if (!a && !c && !(s.extra && s.extra.length)) return null;
+  const items = [{ type: 'title', label: s.name }];
+  const running = s.order && s.order.phase !== 'done' ? s.order : null;
+  let why = null;
+  if (s.connector === 'off') why = 'AI 커넥터 꺼짐 — 게임 설정에서 AI 커넥터를 켜 주세요';
+  else if (s.status && s.status !== 'ok') why = '게임과의 연결이 끊겼습니다 — 다시 연결되면';
+  else if (running) why = `다른 작업 진행 중 — ${running.item} ${(KINDS[running.kind] || KINDS.craft).label}`;
+  else if (s.driver) why = `다른 작업 진행 중 — ${s.driver.what || s.driver.by || '?'}`;
+  const ok = (k) => !!(s.consents && s.consents[k] && s.consents[k].edition === KINDS[k].edition);
+  const first = (k) => (ok(k) ? '확인 카드가 먼저 뜹니다' : '처음이라 동의부터 묻습니다');
+  if (a) {
+    const w = why || a.why;
+    items.push({ type: 'item', id: 'mat-alter-one', icon: 'wing', label: '가공 1회', value: `−${COST}`, disabled: !!w,
+      tip: w || [`${a.facility || '가공 시설'} 대기열에 1건 · ${a.per_work}개 이상`, a.known ? '' : '투입 재료 미측정 — 게임이 된다고 하면', first('alter')].filter(Boolean).join(' · ') });
+    if (a.known) {
+      items.push({ type: 'item', id: 'mat-alter-max', icon: 'wing', label: a.n ? `최대 가공 ${fmt(a.n)}회` : '최대 가공', value: `−${COST * Math.max(a.n || 0, 1)}`,
+        disabled: !!w || !a.n, tip: w || [`재료로 ${a.short ? `${a.short.name} ${fmt(a.short.have)} ÷ ${a.short.per}` : ''} · 대기열 빈자리 ${a.free}`,
+          `${fmt(a.n * a.per_work)}개 이상 · 호출마다 날개 ${COST}`, first('alter')].join(' · ') });
+    }
+  }
+  if (c) {
+    const w = why || c.why;
+    if (a) items.push({ type: 'sep' });
+    items.push({ type: 'item', id: 'mat-craft-one', icon: 'wing', label: c.per > 1 ? `제작 1회 (${c.per}개)` : '제작 1회', value: `−${COST}`, disabled: !!w,
+      tip: w || [`1회 ${c.per}개 이상 (대성공이면 더)`, first('craft')].join(' · ') });
+    items.push({ type: 'item', id: 'mat-craft-max', icon: 'wing', label: c.made ? `최대 제작 ${fmt(c.made)}개` : '최대 제작', value: costText(c), disabled: !!w || !c.possible,
+      tip: w || [`${fmt(c.possible)}회 × ${c.per}개 — 재료로 (${c.short ? `${c.short.name} ${fmt(c.short.have)} ÷ ${c.short.per}` : ''})`,
+        c.calls_known === false ? '시설이 나눠 받으면 호출마다 날개 5' : c.calls > 1 ? `${c.calls}번 호출` : '', first('craft')].filter(Boolean).join(' · ') });
+  }
+  if (s.extra && s.extra.length) items.push({ type: 'sep' }, ...s.extra);      // 채집 (개발담당 2: main.js matMenuItems)
+  if (running && running.item === s.name) items.push({ type: 'item', id: 'order-stop', label: '멈춤', tip: '게임에 멈춤을 보냅니다 (무료) · 한 만큼은 남습니다' });
+  return items;
+}
+
+// The ☰ lines: the running order with its 멈춤; what is agreed, with a 철회 per kind (nothing agreed: no line).
 // s: { consents: { kind: ... }, order }
 function menuLines(s) {
   const out = [];
   const running = s.order && s.order.phase !== 'done' ? s.order : null;
   if (running) {
-    out.push({ type: 'line', label: '제작 중', value: `${running.item} ${running.runs || 0}/${running.of || 0}`,
-      tip: running.text || '', actions: [{ id: 'order-stop', text: '■', label: '멈춤', tip: '제작 멈춤 (무료)' }] });
+    const lab = (KINDS[running.kind] || KINDS.craft).label;
+    out.push({ type: 'line', label: `${lab} 중`, value: `${running.item} ${running.runs || 0}/${running.of || 0}`,
+      tip: running.text || '', actions: [{ id: 'order-stop', text: '■', label: '멈춤', tip: `${lab} 멈춤 (무료)` }] });
   }
   const kinds = Object.keys(KINDS).filter((k) => s.consents && s.consents[k] && s.consents[k].edition === KINDS[k].edition);
   if (kinds.length) {
     // (user 2026-11-29: named for what it spends - "게임 내 지시" read as if it went around the game's own connector)
     out.push({ type: 'line', icon: 'wing', label: '소모 기능 동의', value: kinds.map((k) => KINDS[k].label).join(' · '),
-      tip: '정령의 날개를 쓰는 기능에 동의함 · 철회하면 다음에 쓸 때 다시 묻습니다',
-      actions: [{ id: 'order-revoke', text: '철회', label: '동의 철회', tip: '정령의 날개 소모 기능 동의를 거둡니다 — 다시 쓰면 다시 묻습니다' }] });
+      tip: '정령의 날개를 쓰는 기능에 동의함 · 종류마다 철회 — 다음에 쓸 때 다시 묻습니다',
+      actions: kinds.map((k) => ({ id: `order-revoke-${k}`, text: kinds.length > 1 ? `${KINDS[k].label} 철회` : '철회', label: `${KINDS[k].label} 동의 철회`,
+        tip: `${KINDS[k].label}에 대한 정령의 날개 소모 동의를 거둡니다 — 다시 쓰면 다시 묻습니다` })) });
   }
   return out;
 }
@@ -116,7 +160,11 @@ function create(o) {
   let waitSaid = 0;                // the last "press the game's button" toast
 
   const on = () => agreed(o.cfg(), 'craft');      // crafting agreed to (this edition)
-  const state = () => ({ agreed: on(), consents: consents(o.cfg()), connector: snap && snap.connector, status: snap && snap.status, order: running });
+  const state = () => ({ agreed: on(), consents: consents(o.cfg()), connector: snap && snap.connector, status: snap && snap.status, order: running,
+    driver: snap && snap.driver });
+  // a request: { what: 'item' | 'alter' | 'mat-craft', item, want: 'one' | 'max' } - its consent kind, and the consent sent
+  const kindOf = (req) => (req.what === 'alter' ? 'alter' : 'craft');
+  const consentOf = (req) => (req.what === 'item' || !req.what ? ORDER_EDITION : { [kindOf(req)]: KINDS[kindOf(req)].edition });
 
   // ----------------------------------------------------------------- the card window
   function place() {
@@ -169,9 +217,12 @@ function create(o) {
     }
     closeCard();
     if (!m || !yes) return;
-    if (m.kind === 'confirm' && m.plan && m.plan.ok && on()) {
-      o.toFeed({ cmd: 'order-run', item: m.plan.item, crafts: m.plan.crafts, key: m.plan.key, consent: ORDER_EDITION });
-      running = { type: 'order', phase: 'start', item: m.plan.item, runs: 0, of: m.plan.crafts, text: '시작하는 중' };
+    const req = m.req || { what: 'item', item: m.item };
+    if (m.kind === 'confirm' && m.plan && m.plan.ok && agreed(o.cfg(), kindOf(req))) {
+      const count = req.what === 'alter' ? m.plan.n : m.plan.crafts;
+      o.toFeed({ cmd: 'order-run', ...(req.what && req.what !== 'item' ? { what: req.what, want: req.want } : {}),
+        item: m.plan.item, crafts: count, key: m.plan.key, consent: consentOf(req) });
+      running = { type: 'order', phase: 'start', kind: kindOf(req), item: m.plan.item, runs: 0, of: count, text: '시작하는 중' };
       o.toPage(running);
     }
   }
@@ -181,9 +232,17 @@ function create(o) {
   // -> keep the ☰ open?
   function menuAct(id) {
     if (id === 'order-stop') { o.toFeed({ cmd: 'order-stop' }); return false; }
-    if (id === 'order-revoke') {
+    if (id === 'order-revoke') {                          // (all kinds - the old single 철회)
       if (running) o.toFeed({ cmd: 'order-stop' });        // withdrawn mid-order: it stops first
       o.saveCfg({ orders: null });
+      return true;
+    }
+    if (id.startsWith('order-revoke-')) {                 // one kind's
+      const k = id.slice('order-revoke-'.length);
+      if (running && (running.kind || 'craft') === k) o.toFeed({ cmd: 'order-stop' });
+      const rest = { ...consents(o.cfg()) };
+      delete rest[k];
+      o.saveCfg({ orders: Object.keys(rest).length ? rest : null });
       return true;
     }
     return false;
@@ -211,16 +270,32 @@ function create(o) {
     });
     return true;
   }
-  // 제작 from a row: the first time, its consent card (then the order's card); after that, the order's card
-  function craft(name) {
-    if (on()) ask(name);
-    else openCard({ kind: 'consent', order: 'craft', then: name });
+  // A material row's right-click: 가공 · 제작 1회 / 최대 (and 채집 - o.matExtra / o.matExtraAct, 개발담당 2's)
+  function matMenuFor(name) {
+    const build = () => matMenu({ ...state(), name, offers: (snap && snap.mat_orders && snap.mat_orders[name]) || {},
+      extra: o.matExtra ? o.matExtra(name, snap) || [] : [] });
+    if (!build()) return false;
+    o.openMenu(build, (id, opt) => {
+      if (id === 'order-stop') { o.toFeed({ cmd: 'order-stop' }); return false; }
+      const m = /^mat-(alter|craft)-(one|max)$/.exec(id);
+      if (m) { order({ what: m[1] === 'alter' ? 'alter' : 'mat-craft', item: name, want: m[2] }); return false; }
+      return o.matExtraAct ? !!o.matExtraAct(id, opt, name) : false;
+    });
+    return true;
   }
-  function ask(name) {
-    if (!on()) return;
+  // 제작 from a row: the first time, its consent card (then the order's card); after that, the order's card
+  function craft(name) { order({ what: 'item', item: name }); }
+  // any order: its kind's consent card the first time (then on to the order's card), else the order's card
+  function order(req) {
+    if (agreed(o.cfg(), kindOf(req))) ask(req);
+    else openCard({ kind: 'consent', order: kindOf(req), then: req });
+  }
+  function ask(req) {
+    if (typeof req === 'string') req = { what: 'item', item: req };
+    if (!agreed(o.cfg(), kindOf(req))) return;
     seq += 1;
-    openCard({ kind: 'confirm', loading: true, item: name });
-    o.toFeed({ cmd: 'order-plan', item: name, consent: ORDER_EDITION, seq });
+    openCard({ kind: 'confirm', loading: true, item: req.item, req });
+    o.toFeed({ cmd: 'order-plan', ...(req.what && req.what !== 'item' ? { what: req.what, want: req.want } : {}), item: req.item, consent: consentOf(req), seq });
   }
 
   // ----------------------------------------------------------------- from feed.py
@@ -235,18 +310,18 @@ function create(o) {
     }
     if (obj.type === 'order-plan') {
       if (obj.seq !== seq || !model || model.kind !== 'confirm') return;     // closed meanwhile, or an older ask
-      openCard({ kind: 'confirm', plan: obj.plan, item: obj.plan.item });
+      openCard({ kind: 'confirm', plan: obj.plan, item: obj.plan.item, req: model.req });
       return;
     }
     if (obj.type === 'order') {
       running = obj.phase === 'done' ? null : obj;
       if (obj.phase === 'wait' && obj.wait === 'popup' && Date.now() - waitSaid > 60000) {
         waitSaid = Date.now();
-        o.notify({ text: obj.text, level: 'action', by: '제작', sec: 20 });
+        o.notify({ text: obj.text, level: 'action', by: (KINDS[obj.kind] || KINDS.craft).label, sec: 20 });
       }
       if (obj.phase === 'done') {
         waitSaid = 0;
-        o.notify({ text: obj.text, level: obj.ok ? 'info' : 'warn', by: '제작', sec: 12 });
+        o.notify({ text: obj.text, level: obj.ok ? 'info' : 'warn', by: (KINDS[obj.kind] || KINDS.craft).label, sec: 12 });
       }
     }
   }
@@ -259,7 +334,7 @@ function create(o) {
     return true;
   }
 
-  return { on, menuItems, menuAct, rowMenuFor, craft, onFeed, keepTop, openCard, window: () => card, running: () => running };
+  return { on, menuItems, menuAct, rowMenuFor, matMenuFor, craft, order, onFeed, keepTop, openCard, window: () => card, running: () => running };
 }
 
-module.exports = { create, rowMenu, menuLines, consents, agreed, costText, ORDER_EDITION, KINDS, COST };
+module.exports = { create, rowMenu, matMenu, menuLines, consents, agreed, costText, ORDER_EDITION, KINDS, COST };

@@ -447,7 +447,10 @@ def read_works():
     per_work (a floor - a great success gives more)."""
     alter = catalog.alter_recipes()
     out = {}
-    for w in rows(call("get_altering_works", log=False)):
+    works = rows(call("get_altering_works", log=False))
+    QUEUE.clear()                     # per facility, for a material row's 가공 (its queue's room) - the same read
+    QUEUE.update(orders.read_queue(lambda *a, **k: {"works": works}))
+    for w in works:
         product = catalog.product_of_work(w.get("DisplayName") or "")
         out[product] = out.get(product, 0) + ((alter.get(product) or {}).get("per_work") or 3)
     return out
@@ -1057,6 +1060,7 @@ def at_risk(record, key, now=None):
 
 # ------------------------------------------------------------- 게임 내 지시
 
+QUEUE = {}            # the altering queue per facility (read_works -> orders.read_queue)
 ORDER = {"order": None, "busy": False, "last": None, "limits": {}}    # the order being carried out (one at a time); limits: what the facilities took, per item (this run)
 ORDER_CMDS = ("order-plan", "order-run", "order-stop")
 
@@ -1074,13 +1078,28 @@ def order_cmd(cmd, key, recipes):
             ORDER["stop_asked"] = True         # still reading its plan: it does not start
         return
     item, consent = cmd.get("item"), cmd.get("consent")
+    # what: "item" (a delivery item's row - its quests) | "alter" (가공 on a material row) | "mat-craft" (a shared
+    # product's craft on a material row); want: "one" | "max" for the material rows (user 2026-11-29)
+    what = cmd.get("what") or "item"
+    want = cmd.get("want") if cmd.get("want") in ("one", "max") else "one"
+    okind = "alter" if what == "alter" else "craft"
+    if type(consent) is int:
+        consent = {"craft": consent}
+    consent = consent if isinstance(consent, dict) else {}
+    label = {"alter": "가공"}.get(what, "제작")
     refuse = None
-    if consent != game.ORDER_EDITION:
+    if type(consent.get(okind)) is not int or consent.get(okind) != game.EDITIONS[okind]:
         refuse = "정령의 날개 소모 기능에 동의하지 않았습니다"
-    elif item not in ALL_ITEMS:
+    elif what == "item" and item not in ALL_ITEMS:
         refuse = "목록에 없는 품목"
+    elif what == "alter" and item not in catalog.alter_recipes():
+        refuse = "가공 레시피를 모르는 재료"
+    elif what == "mat-craft" and item not in SHARED:
+        refuse = "재료 목록에서 만들 수 있는 공용 품목이 아님"
+    elif what not in ("item", "alter", "mat-craft"):
+        refuse = "모르는 지시"
     elif ORDER["busy"]:
-        refuse = "다른 제작이 진행 중입니다"
+        refuse = "다른 작업이 진행 중입니다"
     elif not key:
         refuse = "접속 캐릭터를 확인하는 중입니다"
     elif kind == "order-run" and cmd.get("key") != key:
@@ -1090,11 +1109,15 @@ def order_cmd(cmd, key, recipes):
             emit({"type": "order-plan", "seq": cmd.get("seq"), "plan": {"ok": False, "item": item, "why": refuse}})
         else:
             emit({"type": "order", "phase": "done", "item": item, "runs": 0, "of": 0, "ok": False, "stop": "refused",
-                  "reason": refuse, "text": "제작 안 함 · %s" % refuse})
+                  "reason": refuse, "text": "%s 안 함 · %s" % (label, refuse)})
         return
 
     def fresh_plan():
         try:
+            if what == "alter":
+                return orders.plan_alter(item, key, ws.load(), want)
+            if what == "mat-craft":
+                return orders.plan_mat_craft(item, key, ws.load(), want, limit=ORDER["limits"].get(item))
             return orders.plan(item, key, ws.load(), recipes, read_quests, PER_WEEK, limit=ORDER["limits"].get(item))
         except MMError as exc:
             return {"ok": False, "item": item, "why": "게임 설정에서 AI 커넥터를 켜 주세요" if exc.closed() else "게임과의 연결이 끊겼습니다"}
@@ -1107,17 +1130,23 @@ def order_cmd(cmd, key, recipes):
     def run_job():
         try:
             p = fresh_plan()                   # what the card said may have changed since: read again
-            want = int(cmd.get("crafts") or 0)
-            if p.get("ok") and want > 0:
-                p["crafts"] = min(p["crafts"], want)
+            count = int(cmd.get("crafts") or 0)
+            n_key = "n" if what == "alter" else "crafts"
+            if p.get("ok") and count > 0:
+                p[n_key] = min(p[n_key], count)
             if ORDER.pop("stop_asked", False):
                 p = {"ok": False, "why": "멈춤을 누름"}
-            if not p.get("ok") or want <= 0:
-                why = p.get("why") or "제작할 것이 없음"
+            if not p.get("ok") or count <= 0 or not p.get(n_key):
+                why = p.get("why") or "%s할 것이 없음" % label
                 emit({"type": "order", "phase": "done", "item": item, "runs": 0, "of": 0, "ok": False,
-                      "stop": "refused", "reason": why, "text": "제작 안 함 · %s" % why})
+                      "stop": "refused", "reason": why, "text": "%s 안 함 · %s" % (label, why)})
                 return
-            o = orders.Order(p, consent, emit=emit, week=ws.load().get("week"))
+            # only this kind's (crafting's as the bare edition, as before): game.order checks it on every call
+            act_consent = consent[okind] if okind == "craft" else {okind: consent[okind]}
+            if what == "alter":
+                o = orders.AlterOrder(p, act_consent, emit=emit, week=ws.load().get("week"))
+            else:
+                o = orders.Order(p, act_consent, emit=emit, week=ws.load().get("week"))
             ORDER["order"] = o
             ORDER["last"] = o.run()
             known = ORDER["limits"].setdefault(item, {})     # the menu's −5 / −10 / −5~ from now on
@@ -1136,6 +1165,21 @@ def order_cmd(cmd, key, recipes):
         threading.Thread(target=run_job, daemon=True).start()
     else:
         threading.Thread(target=plan_job, daemon=True).start()
+
+
+def mat_orders(snap, recipes, stock):
+    """A material row's right-click (창고 · 계정 재료 tabs): {name: {"alter": orders.alter_offer, "craft": orders.craft_offer}}
+    for every name those tabs show - from what is already read (stock = bag + storages; the queue from read_works)."""
+    names = {r["name"] for r in ((snap.get("store") or {}).get("rows") or [])}
+    am = snap.get("all_materials") or {}
+    names |= {r["name"] for r in am.get("rows") or []} | {p["item"] for p in am.get("pooled") or []}
+    out = {}
+    for n in sorted(names):
+        a = orders.alter_offer(n, stock or {}, QUEUE)
+        c = orders.craft_offer(n, (recipes or {}).get(n), stock or {}, ORDER["limits"].get(n)) if n in SHARED else None
+        if a or c:
+            out[n] = {"alter": a, "craft": c}
+    return out
 
 
 def order_state():
@@ -1399,6 +1443,7 @@ def main():
         snap["all_materials"] = all_materials(record, key, cache["recipes"], cache["stock"], cache["account"], cache["works"],
                                               cache.get("places"))
         snap["store"] = store_view(record, key, cache["recipes"], cache["stock"], cache["account"], cache["places"])
+        snap["mat_orders"] = mat_orders(snap, cache["recipes"], cache["stock"])
         snap["wings"] = cache["wings"]
         snap["wings_daily"] = wings.summary(record, key, time.time())
         snap["runs"], snap["wings_spent_today"] = recent_runs(tl=tl, record=record)

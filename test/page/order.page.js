@@ -63,8 +63,8 @@ app.whenReady().then(async () => {
     t.check('row menu: its own order running -> 제작 멈춤', m.some((x) => x.id === 'order-stop') && m.find((x) => x.id === 'order-craft').disabled);
     t.check('☰: nothing agreed, nothing running -> no line', lib.menuLines({ consents: {} }).length === 0);
     let lines = lib.menuLines({ consents: { craft: { edition: lib.ORDER_EDITION, at: 'x' } } });
-    t.check('☰: crafting agreed -> "[날개] 소모 기능 동의 · 제작" with 철회', lines.length === 1 && lines[0].icon === 'wing' && lines[0].label === '소모 기능 동의' && lines[0].value === '제작'
-      && lines[0].actions[0].id === 'order-revoke' && lines[0].actions[0].text === '철회', JSON.stringify(lines));
+    t.check('☰: crafting agreed -> "[날개] 소모 기능 동의 · 제작" with its own 철회 (one per kind)', lines.length === 1 && lines[0].icon === 'wing' && lines[0].label === '소모 기능 동의' && lines[0].value === '제작'
+      && lines[0].actions[0].id === 'order-revoke-craft' && lines[0].actions[0].text === '철회', JSON.stringify(lines));
     t.check('☰: an agreement to another edition is not shown as agreed', lib.menuLines({ consents: { craft: { edition: lib.ORDER_EDITION + 1 } } }).length === 0);
     lines = lib.menuLines({ consents: {}, order: other });
     t.check('☰: a running order -> its line with 멈춤 (■)', lines[0].type === 'line' && /크레센트 엣지소드 1\/6/.test(lines[0].value) && lines[0].actions[0].id === 'order-stop');
@@ -112,7 +112,7 @@ app.whenReady().then(async () => {
       if (zz === 1) {
         const txt = await js("[...document.querySelectorAll('#warn li')].map((e) => e.textContent)");
         t.check('consent card: the official AI connector, crafting only, wings 5 a call (the menu\'s −5), a card per order, the walk, the game\'s AI-run check, the connector, kept / 철회',
-          txt.length === 8 && /공식 AI 커넥터/.test(txt[0]) && /MM AI 에이전트/.test(txt[0]) && /제작에만 해당/.test(txt[1]) && /채집·가공는 하지 않습니다/.test(txt[1])
+          txt.length === 8 && /공식 AI 커넥터/.test(txt[0]) && /MM AI 에이전트/.test(txt[0]) && /제작에만 해당/.test(txt[1]) && /가공·채집은 처음 쓸 때 따로 묻습니다/.test(txt[1])
           && /정령의 날개 5/.test(txt[2]) && /−5/.test(txt[2]) && /확인 카드/.test(txt[3]) && /제작 시설로 걸어갑니다/.test(txt[4]) && /대신 누르지 않습니다/.test(txt[5])
           && /일주일간 쓰지 않으면/.test(txt[6]) && /다음부터는 묻지 않습니다/.test(txt[7]) && /소모 기능 동의의 철회/.test(txt[7]), JSON.stringify(txt));
         t.check('...nowhere "게임 내 지시" (renamed, user 2026-11-29)', !(await js("document.body.textContent.includes('게임 내 지시')")));
@@ -136,7 +136,7 @@ app.whenReady().then(async () => {
     await js("document.getElementById('no').click()");
     await wait(200);
     t.check('☰ now: "[날개] 소모 기능 동의 · 제작" with 철회', ui.menuItems().some((l) => l.label === '소모 기능 동의' && l.value === '제작'));
-    t.check('철회 -> withdrawn at once (the menu stays); the next 제작 asks again', ui.menuAct('order-revoke') === true && !ui.on() && cfg.orders === null);
+    t.check('철회 -> withdrawn at once (the menu stays); the next 제작 asks again', ui.menuAct('order-revoke-craft') === true && !ui.on() && cfg.orders === null);
     fed.length = 0;
     menu.act('order-craft');
     await settled();

@@ -58,6 +58,15 @@ STOP_TEXT = {
     "blocked_billed": "막힌 호출에 날개가 나가 더 시도하지 않음", "blocked_long": "한 시간째 막힘",
     "char": "캐릭터가 바뀜", "tries": "시도 횟수 상한", "not_in_field": "필드가 아님", "facility_not_found": "제작 시설을 못 찾음",
     "no_progress": "제작이 진행되지 않음",
+    # altering (가공) and a material row's craft
+    "queue_full": "가공 대기열이 가득 참", "requires_user_interaction": "게임에서 직접 시작해야 하는 가공",
+    "insufficient_facility_level": "시설 레벨 부족", "insufficient_transfer_cost": "수수료 재화(분해된 장비 부품) 부족",
+    "ingredient_locked": "재료가 잠김", "not_available": "지금 할 수 없는 가공", "not_found": "레시피를 못 찾음",
+}
+QUEUE_MAX = 7                 # altering works one facility holds (measured 2026-09-18) - the 8th is refused (blocked)
+REASON_TEXT = {               # get_alterable_items / get_craftable_items Reason -> what the menu says
+    "insufficient_facility_level": "시설 레벨 부족", "not_enough_ingredient": "재료 부족", "ingredient_locked": "재료가 잠김",
+    "insufficient_transfer_cost": "수수료 재화(분해된 장비 부품) 부족 — 가방에 조금 두세요",
 }
 
 
@@ -293,7 +302,7 @@ class Order:
         self.stopping = threading.Event()
         self.wait = wait or self.stopping.wait          # -> True when stopped meanwhile
         self.week, self.by = week, by
-        self.state = {"item": p["item"], "phase": "start", "runs": 0, "of": p["crafts"], "text": ""}
+        self.state = {"item": p["item"], "phase": "start", "runs": 0, "of": p.get("crafts", p.get("n")), "text": ""}
         self.learned = {}        # the facility's ceiling as this order found it: {"max": n} refused above, {"ok": n} took n
 
     def stop(self):
@@ -437,3 +446,286 @@ class Order:
             return "stopped" if self.wait(LOADING_RETRY) else None
         self._say("wait", wait="blocked", kind=kind, text="게임 화면의 창을 닫아 주세요 (%s)" % (kind or "막힘"))
         return "stopped" if self.wait(BLOCKED_RETRY) else None
+
+
+# ------------------------------------------------- a material row's right-click (user 2026-11-29)
+# The 창고 and 계정 재료 tabs: 가공 1회 / 최대 N회 on an intermediate with an altering recipe, 제작 1회 / 최대 N on a
+# shared product. What it offers is worked out from what the feed already read (no game calls); the card reads fresh.
+
+def read_queue(read):
+    """The altering queue per facility: {facility: {"n": works there, "done": completed, "next": s until the next is
+    done, "works": [display names]}} - one get_altering_works (free)."""
+    out = {}
+    for w in rows(read("get_altering_works")):
+        f = w.get("FacilityName") or "?"
+        q = out.setdefault(f, {"n": 0, "done": 0, "next": None, "works": [], "done_works": []})
+        q["n"] += 1
+        q["works"].append(w.get("DisplayName"))
+        if w.get("IsCompleted") or w.get("State") == "Completed":
+            q["done"] += 1
+            q["done_works"].append(w.get("DisplayName"))
+        else:
+            s = w.get("RemainingSeconds")
+            if s is not None and (q["next"] is None or s < q["next"]):
+                q["next"] = s
+    return out
+
+
+def queue_free(queue, facility):
+    """Room left at a facility once what is done is collected (the order collects it first) -> (free, next s)."""
+    q = (queue or {}).get(facility) or {}
+    return max(QUEUE_MAX - (q.get("n", 0) - q.get("done", 0)), 0), q.get("next")
+
+
+def alter_offer(name, held, queue=None, alter=None):
+    """What 가공 offers on a material row (None: no altering recipe known). held = bag + character storage + account
+    storage (altering takes from the storages itself). -> {kind, facility, per_work, inputs, known, free, next, n,
+    short, why} - n = works 최대 가공 may queue (None: inputs not measured - the game says yes or no, 1회 only)."""
+    alter = catalog.alter_recipes() if alter is None else alter
+    r = alter.get(name)
+    if not r:
+        return None
+    fac = r.get("facility")
+    free, nxt = queue_free(queue, fac)
+    ins = {m: k for m, k in (r.get("inputs") or {}).items() if k}
+    out = {"kind": "alter", "facility": fac, "per_work": r.get("per_work") or 3, "inputs": ins, "known": bool(ins),
+           "free": free, "next": nxt, "n": None, "short": None, "why": None, "work": r.get("work") or name}
+    if ins:
+        n_mat = min(held.get(m, 0) // k for m, k in ins.items())
+        m, k = min(ins.items(), key=lambda mk: held.get(mk[0], 0) // mk[1])
+        out["short"] = {"name": m, "have": held.get(m, 0), "per": k}
+        out["n"] = min(n_mat, free)
+        if not n_mat:
+            out["why"] = "가공 불가 — 재료 부족 (%s %s/%s)" % (m, format(held.get(m, 0), ","), format(k, ","))
+    if not out["why"] and not free:
+        out["why"] = "대기열 가득 — %s" % ("%d초 뒤 빔" % nxt if nxt is not None else "수령하면 빔")
+    return out
+
+
+def craft_offer(name, recipe, held, limit=None):
+    """What 제작 offers on a shared product's row (None: no crafting recipe). -> {kind, per, possible, made, calls,
+    calls_known, short, why} - possible = crafts the direct materials allow (made = possible x per, a floor)."""
+    ings = [(m, q) for m, q in ((recipe or {}).get("ingredients") or []) if q]
+    if not ings or (recipe or {}).get("kind") == "alter":
+        return None
+    per = max((recipe or {}).get("per") or 1, 1)
+    possible = min(held.get(m, 0) // q for m, q in ings)
+    m, q = min(ings, key=lambda mq: held.get(mq[0], 0) // mq[1])
+    calls, known = calls_for(possible, limit)
+    out = {"kind": "craft", "per": per, "possible": possible, "made": possible * per, "calls": calls, "calls_known": known,
+           "short": {"name": m, "have": held.get(m, 0), "per": q}, "why": None}
+    if not possible:
+        out["why"] = "제작 불가 — 재료 부족 (%s %s/%s)" % (m, format(held.get(m, 0), ","), format(q, ","))
+    return out
+
+
+def _same_char(read, record, key, out):
+    fp = ws.fingerprint(read("get_my_info"))
+    if not fp or ws.match(record, fp) != key:
+        out["why"] = "접속 캐릭터가 바뀌었습니다 — 다시 우클릭해 주세요"
+        return False
+    out["char"] = (record["chars"].get(key) or {}).get("name") or key
+    return True
+
+
+def plan_alter(item, key, record, want="one", read=None):
+    """The 가공 card's numbers, read fresh (free reads). want: "one" | "max". -> {ok, why?, kind, item, work, key, char,
+    n, per_work, made_min, facility, free, queued, done, next, seconds, uses [...], known, wings, wings_est, bag, warn}"""
+    read = read or game.call
+    out = {"ok": False, "kind": "alter", "item": item, "key": key, "want": want}
+    if not _same_char(read, record, key, out):
+        return out
+    r = catalog.alter_recipes().get(item) or {}
+    work = r.get("work") or item
+    entry = next((e for e in rows(read("get_alterable_items", work)) if e.get("DisplayName") == work), None)
+    if entry is None:
+        out["why"] = "가공 레시피가 안 보입니다 (시설·해금 확인)"
+        return out
+    stock = held(read)
+    queue = read_queue(read)
+    fac = r.get("facility") or next((f for f, q in queue.items() if work in q["works"]), None)
+    free, nxt = queue_free(queue, fac)
+    ins = {m: k for m, k in (r.get("inputs") or {}).items() if k}
+    if ins:
+        n_mat = min(stock.get(m, 0) // k for m, k in ins.items())
+    else:
+        n_mat = 1 if entry.get("Alterable") else 0          # not measured: the game's yes / no, one work
+    n = min(1 if want == "one" else n_mat, n_mat, free)
+    per_work = entry.get("ProducedPerWork") or r.get("per_work") or 3
+    cur, cap = bag(read)
+    balance = wings(read)
+    q = queue.get(fac) or {}
+    out.update({
+        "work": work, "n": n, "per_work": per_work, "made_min": n * per_work, "facility": fac, "free": free,
+        "queued": q.get("n", 0) - q.get("done", 0), "done": q.get("done", 0), "next": nxt, "seconds": r.get("seconds"),
+        "known": bool(ins), "uses": [{"name": m, "per_craft": k, "use": k * n, "held": stock.get(m, 0)} for m, k in ins.items()],
+        "wings": balance, "wings_est": COST * n, "calls": n, "calls_known": True,
+        "bag": {"cur": round(cur), "max": round(cap), "pct": round(100.0 * cur / cap, 1) if cap else None}, "warn": [],
+    })
+    reason = entry.get("Reason")
+    if not entry.get("Alterable") and reason and reason != "not_enough_ingredient":
+        out["why"] = "가공 불가 — %s" % REASON_TEXT.get(reason, reason)       # the game's own reason first
+    elif not n_mat:
+        miss = [m for m in game.ingredients(entry) if m.get("DisplayName")]
+        if ins:
+            m, k = min(ins.items(), key=lambda mk: stock.get(mk[0], 0) // mk[1])
+            out["why"] = "가공 불가 — 재료 부족 (%s %s/%s)" % (m, format(stock.get(m, 0), ","), format(k, ","))
+        elif miss:
+            out["why"] = "가공 불가 — 재료 부족 (%s)" % ", ".join("%s %s/%s" % (x["DisplayName"], x.get("Owned", 0), x.get("Required", 0)) for x in miss)
+        else:
+            out["why"] = "가공 불가 — 재료 부족"
+    elif not free:
+        out["why"] = "대기열 가득 — %s" % ("%d초 뒤 빔" % nxt if nxt is not None else "수령하면 빔")
+    elif cap and cur >= cap:
+        out["why"] = "가방이 가득 찼습니다 — 정리한 뒤 다시"
+    elif balance is not None and balance < COST * max(n, 1):
+        out["why"] = "정령의 날개가 모자랍니다"
+    else:
+        out["ok"] = True
+    if out["ok"] and not ins:
+        out["warn"].append("투입 재료를 아직 재지 않은 레시피 — 게임이 된다고 한 1회만")
+    return out
+
+
+def plan_mat_craft(item, key, record, want="one", read=None, limit=None):
+    """A shared product's craft from a material row: 1회 or as many as the direct materials allow - the item
+    order's card (Order), not bound to the quests. -> plan()'s keys (crafts, per, ingredients, uses, ...)."""
+    read = read or game.call
+    out = {"ok": False, "kind": "craft", "what": "mat-craft", "item": item, "key": key, "want": want}
+    if not _same_char(read, record, key, out):
+        return out
+    entry = crafting_entry(read, item)
+    if entry is None:
+        out["why"] = "제작 레시피가 안 보입니다 (레벨·해금 확인)"
+        return out
+    ings = [(r.get("DisplayName"), r.get("Required") or 0) for r in game.ingredients(entry) if r.get("DisplayName")]
+    per = entry.get("ProducedPerCraft") or 1
+    stock = held(read)
+    possible = min((stock.get(n, 0) // q for n, q in ings if q), default=0)
+    crafts = min(1 if want == "one" else possible, possible)
+    calls, known = calls_for(crafts, limit)
+    cur, cap = bag(read)
+    balance = wings(read)
+    out.update({
+        "crafts": crafts, "need_crafts": crafts, "possible": possible, "per": per, "made_min": crafts * per,
+        "ingredients": ings, "visible": True, "shared": True, "mat": True, "calls": calls, "calls_known": known,
+        "limit": (limit or {}).get("max"), "uses": [{"name": n, "per_craft": q, "use": q * crafts, "held": stock.get(n, 0)} for n, q in ings if q],
+        "have": stock.get(item, 0), "wings": balance, "wings_est": COST * calls, "warn": [],
+        "bag": {"cur": round(cur), "max": round(cap), "pct": round(100.0 * cur / cap, 1) if cap else None},
+    })
+    reason = entry.get("Reason")
+    if entry.get("Craftable") is False and reason and reason != "not_enough_ingredient":
+        out["why"] = "제작 불가 — %s" % REASON_TEXT.get(reason, reason)
+    elif not possible:
+        n, q = min(((n, q) for n, q in ings if q), key=lambda nq: stock.get(nq[0], 0) // nq[1])
+        out["why"] = "제작 불가 — 재료 부족 (%s %s/%s)" % (n, format(stock.get(n, 0), ","), format(q, ","))
+    elif cap and cur >= cap:
+        out["why"] = "가방이 가득 찼습니다 — 정리한 뒤 다시"
+    elif balance is not None and balance < COST:
+        out["why"] = "정령의 날개가 모자랍니다"
+    else:
+        out["ok"] = True
+    return out
+
+
+class AlterOrder(Order):
+    """가공 N works: what is done at the facility is collected first (free - it frees the queue), then one
+    execute_altering per work (each walks there and queues one; 5 wings each). Counted by the works the game said
+    started, or by the inputs that went (a blocked answer may still have queued one) - whichever says more."""
+
+    def run(self):
+        p = self.p
+        item, work, target, fac = p["item"], p.get("work") or p["item"], p["n"], p.get("facility")
+        ins = [(m, u["per_craft"]) for u in p.get("uses") or [] for m in [u["name"]]]
+        names = {m for m, _ in ins} | {item}
+        started = tries = collected = 0
+        blocked_since = None
+        stop = None
+        start = now = {}
+        opening = None
+        self.state.update(of=target, kind="alter")
+        self._say("start", text="%s 가공 %d회" % (item, target))
+        try:
+            opening = wings(self.read)
+            start = now = held(self.read, names)
+            q = read_queue(self.read).get(fac) or {}
+            if q.get("done_works"):
+                body = self.act("complete_altering_work", {"displayName": q["done_works"][0]}, consent=self.consent)
+                if not body.get("error"):
+                    collected = q.get("done", 0)
+            while started < target:
+                if self.stopping.is_set():
+                    stop = "stopped"
+                    break
+                if tries >= MAX_TRIES:
+                    stop = "tries"
+                    break
+                fp = ws.fingerprint(self.read("get_my_info"))
+                if fp and ws.match(ws.load(), fp) != p["key"]:
+                    stop = "char"
+                    break
+                cur, cap = bag(self.read)
+                if cap and cur >= cap:
+                    stop = "bag_full"
+                    break
+                before_w = wings(self.read)
+                tries += 1
+                body = self.act("execute_altering", {"displayName": work}, consent=self.consent)
+                err, kind = body.get("error"), body.get("kind")
+                before = started
+                if not err and body.get("result") == "started":
+                    started += 1
+                now = held(self.read, names)
+                started = max(started, min(runs_by_materials(start, now, ins), target) if ins else 0)
+                if started != before:
+                    blocked_since = None
+                    self._say("progress", runs=started, text="%s 가공 %d/%d회" % (item, started, target))
+                if self.stopping.is_set():
+                    stop = "stopped"
+                    break
+                if body.get("result") == "stopped_by_user":
+                    stop = "stopped_by_user"
+                    break
+                if err == "blocked":
+                    free, _ = queue_free(read_queue(self.read), fac)
+                    if not free:
+                        stop = "queue_full"                    # the queue's own ceiling - not a window to close
+                        break
+                    stop = self._blocked(kind, before_w, started != before, blocked_since)
+                    if stop:
+                        break
+                    blocked_since = blocked_since or time.time()
+                    continue
+                if err:
+                    stop = err
+                    break
+                if started == before:
+                    stop = "no_progress"
+                    break
+        except MMError as exc:
+            stop = "connector" if exc.closed() else "error"
+            self.state["error"] = str(exc)[:160]
+        spent = None
+        try:
+            if stop != "connector":
+                end = held(self.read, names)
+                if ins:
+                    started = max(started, min(runs_by_materials(start, end, ins), target))
+                if opening is not None:
+                    w = wings(self.read)
+                    spent = (opening - w) if w is not None else None
+        except MMError as exc:
+            if exc.closed():
+                stop = stop or "connector"
+        reason = STOP_TEXT.get(stop, stop or "")
+        text = "%s %d회 등록 (%s개 이상)" % (item, started, format(started * (p.get("per_work") or 3), ","))
+        if collected:
+            text += " · 완료 %d건 수령" % collected
+        if spent is not None:
+            text += " · %s %s" % (WING, format(spent, ","))
+        if started < target:
+            text = "가공 멈춤 · " + text + " / %d회%s" % (target, (" · " + reason) if reason else "")
+        else:
+            text = "가공 등록 · " + text
+        return self._say("done", runs=started, made=started * (p.get("per_work") or 3), floor=True, spent=spent, stop=stop,
+                         ok=started >= target, reason=reason, collected=collected, text=text)

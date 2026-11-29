@@ -999,6 +999,11 @@ function buildMenu() {                  // the tray's native menu, from the same
 
 // While a menu is up, and 300 ms after, the page ignores clicks (renderer.js blocked()).
 let ctx = null;
+// A material row's menu: what other kinds of orders add to it (채집 - 개발담당 2) -> ctxmenu items (ids 'gather-...'),
+// and their act -> handled? (the 가공 · 제작 lines are order-ui.js's own)
+function matMenuItems(name, snap) { return []; }       // eslint-disable-line no-unused-vars
+function matMenuAct(id, opt, name) { return false; }   // eslint-disable-line no-unused-vars
+
 // the ☰ menu, or another one at the pointer (an item row's right-click - order-ui.js): build() -> items, act(id, opt) -> keep open?
 function popupMenu(build = menuItems, act = menuAct) {
   if (!win || win.isDestroyed()) return;
@@ -1164,6 +1169,9 @@ ipcMain.on('ui', (_e, action, arg) => {
   } else if (action === 'row-menu') {
     // an item row's right-click: 게임 내 지시's menu at the pointer (제작: its consent card the first time)
     if (orderUi && !(ctx && ctx.isOpen())) orderUi.rowMenuFor(String(arg || ''));
+  } else if (action === 'mat-menu') {
+    // a material row's right-click (창고 · 계정 재료): 가공 · 제작 1회 / 최대, and 채집 (matMenuItems)
+    if (orderUi && !(ctx && ctx.isOpen())) orderUi.matMenuFor(String(arg || ''));
   } else if (action === 'update-open') {
     if (uui) uui.show();                // the band's "새로운 업데이트가 있습니다!" pill
   } else if (action === 'expanded') {
@@ -1267,6 +1275,7 @@ if (!app.requestSingleInstanceLock()) {
     orderUi = orderLib.create({
       cfg: () => cfg, saveCfg, toFeed, toPage, notify, zoom: () => baseZoom, near: gameRectDip, avoid: overlayRects,
       openMenu: (build, act) => popupMenu(build, act), title: '주간 납품 위젯',
+      matExtra: (name, snap) => matMenuItems(name, snap), matExtraAct: (id, opt, name) => matMenuAct(id, opt, name),
     });
     createTipWindow();
     // 잠금 (lock.js): off the list 3 s -> dimmed, the mouse passes; shake on it to unlock

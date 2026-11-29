@@ -421,7 +421,7 @@ feed.order_cmd({"cmd": "order-run", "item": "론 엣지소드S", "crafts": 2, "k
 wait_for(lambda e: e.get("phase") == "start")
 feed.order_cmd({"cmd": "order-plan", "item": "크레센트 엣지소드", "consent": game.ORDER_EDITION, "seq": 9}, KEY, REC)
 e = wait_for(lambda e: e.get("type") == "order-plan" and e.get("seq") == 9)
-check("feed: one order at a time", e and "다른 제작" in e["plan"]["why"] and feed.order_state()["item"] == "론 엣지소드S")
+check("feed: one order at a time", e and "다른 작업" in e["plan"]["why"] and feed.order_state()["item"] == "론 엣지소드S")
 feed.order_cmd({"cmd": "order-stop"}, KEY, REC)
 time.sleep(0.2)
 gate.set()

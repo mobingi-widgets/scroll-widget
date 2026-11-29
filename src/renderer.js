@@ -976,8 +976,9 @@ function drawAllMats(box) {
     h.appendChild(th);
   }
   t.appendChild(h);
-  const row = (name, cls, need, mine, acc, secured, todo, tip) => {
+  const row = (name, cls, need, mine, acc, secured, todo, tip, mat) => {
     const tr = el('tr', cls);
+    tr.dataset.mat = mat;                 // its right-click: 가공 · 제작 (main.js mat-menu)
     if (need && secured > 0) tr.style.backgroundImage = barLayers(secured / need);
     else if (/\bcovered\b/.test(cls)) tr.style.backgroundImage = barLayers(1);   // nothing left to make: a full bar
     const ic = el('td', `i ${todo.cls}`);
@@ -991,6 +992,7 @@ function drawAllMats(box) {
     // too narrow for a name beside the numbers: the name a line of its own above them (nothing hidden, nothing cut)
     // (the columns go by percent there - style.css: the name and 할 일 share the first line, the numbers the second)
     const top = el('tr', `${cls} nm`);
+    top.dataset.mat = mat;
     name.colSpan = 3;
     ic.colSpan = 2;
     top.append(name, ic);
@@ -1011,7 +1013,7 @@ function drawAllMats(box) {
       title: p.item, sub: `확보 ${pct(p.want ? p.made / p.want : 1)} · 이번 주 남은 양 기준`,
       rows: [['필요', fmt(p.want)], ['계정 창고', fmt(p.account)], ['본캐', mainKnown ? fmt(p.main) : '?'], [me, fmt(p.mine)]],
       note: ['본캐가 전원 몫을 만듭니다', ...todo.lines].join('\n'),
-    }));
+    }, p.item));
   }
   if (!A.rows.length && !A.pooled.length) { box.appendChild(el('div', 'empty', '남은 재료 없음')); return; }
   const rows = [...A.rows.filter((r) => !r.zero), ...A.rows.filter((r) => r.zero)];
@@ -1035,7 +1037,7 @@ function drawAllMats(box) {
       rows: [['필요', fmt(r.need)], ['계정 창고', fmt(r.account)], ['본캐', mainKnown ? fmt(r.main) : '?'], [me, fmt(r.mine)],
         ...(r.incoming ? [['가공 진행 중', `+${fmt(r.incoming)}`]] : [])],
       note: note.join('\n'),
-    }));
+    }, r.name));
   }
   box.appendChild(t);
 }
@@ -1247,6 +1249,7 @@ function drawStore() {
   for (const r of S.rows) {
     const quiet = !r.storable || !r.need;
     const tr = el('tr', `${r.level && !r.shared ? 'sub' : ''}${quiet ? ' quiet' : ''}`);
+    tr.dataset.mat = r.name;              // its right-click: 가공 · 제작 (main.js mat-menu)
     const n = el('td', 'name');
     if (r.level && !r.shared) n.style.paddingLeft = `${2 + r.level * 4}px`;
     if (r.dot) n.appendChild(span('rdot'));
@@ -1535,6 +1538,15 @@ $('tab-items').addEventListener('contextmenu', (e) => {
   e.preventDefault();
   if (row && !blocked()) window.widget.ui('row-menu', row.dataset.item);
 });
+
+// a material row's right-click (창고 · 계정 재료): 가공 · 제작 1회 / 최대 (order-ui.js matMenu)
+for (const id of ['tab-store', 'tab-mats']) {
+  $(id).addEventListener('contextmenu', (e) => {
+    const row = e.target.closest('[data-mat]');
+    e.preventDefault();
+    if (row && !blocked()) window.widget.ui('mat-menu', row.dataset.mat);
+  });
+}
 
 $('toggle').onclick = () => modeClick('account');
 $('charpill').onclick = () => modeClick('char');

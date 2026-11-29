@@ -27,16 +27,31 @@ function fact(k, v, cls) {
 }
 function el(tag, cls, text) { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
 
-// the consent asked the first time a kind of order is used (user 2026-11-29) - crafting's
-const CONSENT = [
-  ['게임의 ', ['b', '공식 AI 커넥터'], '(게임 설정의 MM AI 에이전트)로, 우클릭한 품목의 ', ['b', '제작'], '을 요청합니다.'],
-  ['이 동의는 제작에만 해당합니다 — 채집·가공는 하지 않습니다.'],
+// the consent asked the first time each kind of order is used (user 2026-11-29) - one card per kind (order-ui.js KINDS)
+const LABEL = { craft: '제작', alter: '가공', gather: '채집' };
+const CONSENT_TEXT = {};
+CONSENT_TEXT.craft = [
+  ['게임의 ', ['b', '공식 AI 커넥터'], '(게임 설정의 MM AI 에이전트)로, 우클릭한 품목·재료의 ', ['b', '제작'], '을 요청합니다.'],
+  ['이 동의는 제작에만 해당합니다 — 가공·채집은 처음 쓸 때 따로 묻습니다.'],
   ['제작 호출마다 ', ['b', '정령의 날개 5'], '가 듭니다(메뉴의 날개 −5). 가방이 넘쳐 멈춘 호출에도 듭니다.'],
   ['주문마다 확인 카드가 먼저 뜹니다. ', ['b', '확인'], '을 눌러야 실행합니다.'],
   ['캐릭터가 제작 시설로 걸어갑니다. 집 안이면 집을 나가고, 채집하던 자리는 잃습니다.'],
   ['게임의 ', ['b', 'AI 연속 실행 확인'], ' 창은 직접 눌러야 합니다. 이 프로그램은 대신 누르지 않습니다.'],
   ['게임의 AI 커넥터가 꺼져 있으면(일주일간 쓰지 않으면 게임이 끔) 지시하지 않고 보기만 합니다.'],
   ['동의는 남아 다음부터는 묻지 않습니다. ☰ → 소모 기능 동의의 ', ['b', '철회'], '로 거두면, 다시 쓸 때 다시 묻습니다.'],
+];
+CONSENT_TEXT.alter = [
+  ['게임의 ', ['b', '공식 AI 커넥터'], '(게임 설정의 MM AI 에이전트)로, 우클릭한 재료의 ', ['b', '가공'], '을 가공 시설 대기열에 등록합니다.'],
+  ['이 동의는 가공에만 해당합니다 — 제작·채집은 처음 쓸 때 따로 묻습니다.'],
+  ['등록 1건마다 ', ['b', '정령의 날개 5'], '가 듭니다(메뉴의 날개 −5 · 최대 가공 N회는 −5×N). 막혀 멈춘 호출에도 들 수 있습니다.'],
+  ['시설마다 대기열은 7건, 한 건씩 차례로 돕니다. 다 된 가공은 등록 전에 먼저 수령합니다(무료).'],
+  ['주문마다 확인 카드가 먼저 뜹니다. ', ['b', '확인'], '을 눌러야 실행합니다.'],
+  ['캐릭터가 가공 시설로 걸어갑니다. 집 안이면 집을 나가고, 채집하던 자리는 잃습니다.'],
+  ['게임의 ', ['b', 'AI 연속 실행 확인'], ' 창은 직접 눌러야 합니다. 이 프로그램은 대신 누르지 않습니다.'],
+  ['동의는 남아 다음부터는 묻지 않습니다. ☰ → 소모 기능 동의의 ', ['b', '가공 철회'], '로 거두면, 다시 쓸 때 다시 묻습니다.'],
+];
+CONSENT_TEXT.gather = [      // (개발담당 2 fills this - 채집)
+  ['게임의 ', ['b', '공식 AI 커넥터'], '(게임 설정의 MM AI 에이전트)로 ', ['b', '채집'], '을 요청합니다. 호출마다 정령의 날개 5.'],
 ];
 
 function draw() {
@@ -53,26 +68,45 @@ function draw() {
   no.textContent = '취소';
   $('title').className = '';
   if (m.kind === 'consent') {
-    $('title').textContent = '정령의 날개 소모 기능 동의 — 제작';
-    for (const parts of CONSENT) warn.appendChild(li(parts));
+    const k = CONSENT_TEXT[m.order] ? m.order : 'craft';
+    $('title').textContent = `정령의 날개 소모 기능 동의 — ${LABEL[k]}`;
+    for (const parts of CONSENT_TEXT[k]) warn.appendChild(li(parts));
     yes.textContent = '동의하고 계속';
     return;
   }
   const p = m.plan;
-  $('title').textContent = `제작 — ${m.item}`;
+  const alter = !!(m.req && m.req.what === 'alter');
+  const word = alter ? '가공' : '제작';
+  $('title').textContent = `${word} — ${m.item}`;
   if (m.loading || !p) {
-    warn.appendChild(li('재료·가방·정령의 날개를 확인하는 중…'));
-    yes.textContent = '제작';
+    warn.appendChild(li(alter ? '재료·대기열·가방·정령의 날개를 확인하는 중…' : '재료·가방·정령의 날개를 확인하는 중…'));
+    yes.textContent = word;
     yes.disabled = true;
     return;
   }
   if (!p.ok) {
     $('title').className = 'bad';
-    $('title').textContent = `제작 안 함 — ${m.item}`;
-    warn.appendChild(li(p.why || '제작할 수 없습니다'));
+    $('title').textContent = `${word} 안 함 — ${m.item}`;
+    warn.appendChild(li(p.why || `${word}할 수 없습니다`));
     yes.hidden = true;
     no.textContent = '닫기';
-    if (p.uses) drawFacts(p);
+    if (p.uses) (alter ? drawAlterFacts : drawFacts)(p);
+    return;
+  }
+  if (alter) {
+    drawAlterFacts(p);
+    for (const w of p.warn || []) warn.appendChild(li(w, 'caution'));
+    if (p.done) warn.appendChild(li(`${p.facility}에 다 된 가공 ${p.done}건을 먼저 수령합니다 (무료).`));
+    warn.appendChild(li('캐릭터가 가공 시설로 이동합니다. 집 안이면 집을 나가고, 채집하던 자리는 잃습니다.'));
+    warn.appendChild(li('등록 1건마다 날개 5 — 가공은 대기열에서 한 건씩 차례로 끝납니다.'));
+    yes.textContent = `가공 ${p.n}회 등록`;
+    return;
+  }
+  if (p.mat) {        // a shared product from a material row: not bound to the quests
+    drawFacts(p);
+    warn.appendChild(li('캐릭터가 제작 시설로 이동합니다. 집 안이면 집을 나가고, 채집하던 자리는 잃습니다.'));
+    if (p.calls_known === false) warn.appendChild(li('시설이 한 번에 다 받지 못하면 나눠 호출합니다 — 호출마다 날개 5.'));
+    yes.textContent = `제작 ${p.crafts}회`;
     return;
   }
   drawFacts(p);
@@ -84,12 +118,28 @@ function draw() {
   yes.textContent = `제작 ${p.crafts}회`;
 }
 
+const hms = (s) => (s >= 3600 ? `${Math.floor(s / 3600)}시간 ${Math.round((s % 3600) / 60)}분` : `${Math.max(1, Math.round(s / 60))}분`);
+function drawAlterFacts(p) {
+  $('facts').hidden = false;
+  fact('가공', [el('b', '', `${fmt(p.n)}회`), ` → ${fmt(p.made_min)}개 이상`, ` (1회 ${p.per_work}개)`]);
+  const room = `${p.queued || 0}/7 대기 중${p.done ? ` · 다 된 ${p.done}건 먼저 수령` : ''}`;
+  fact('대기열', `${p.facility || '?'} · ${room}${p.seconds ? ` · 이 가공 ${p.n}건 약 ${hms(p.seconds * p.n)}(차례로)` : ''}`);
+  if (p.uses && p.uses.length) {
+    const mats = el('span', 'mats');
+    for (const u of p.uses) mats.appendChild(el('span', u.use > u.held ? 'short' : '', `${u.name} ${fmt(u.use)} / 보유 ${fmt(u.held)}`));
+    fact('재료', mats);
+  }
+  fact('정령의 날개', `예상 ${fmt(p.wings_est)}${p.wings != null ? ` · 잔액 ${fmt(p.wings)}` : ''}`, p.wings != null && p.wings < p.wings_est ? 'bad' : '');
+  if (p.bag && p.bag.max) fact('가방', `${fmt(p.bag.cur)} / ${fmt(p.bag.max)} (${p.bag.pct}%)`, p.bag.cur >= p.bag.max ? 'bad' : p.bag.pct >= 90 ? 'short' : '');
+}
+
 function drawFacts(p) {
   $('facts').hidden = false;
   const made = `${fmt(p.made_min)}개${p.visible ? '' : ' 이상'}`;
   fact('제작', [el('b', '', `${fmt(p.crafts)}회`), ` → ${made}`, p.per > 1 ? ` (1회 ${p.per}개)` : '']);
   const src = { tracker: '퀘스트', stock: '보유', crafted: '이번 주 제작' }[p.have_from] || '보유';
-  fact('퀘스트', `${src} ${fmt(p.have)} · 필요 ${fmt(p.left * p.goal)}${p.shared ? ` (공용 · ${p.chars}명 몫)` : ''}`);
+  if (p.mat) fact('보유', `${fmt(p.have)}개 — 재료 목록에서 (퀘스트와 무관하게 재료로 되는 만큼)`);
+  else fact('퀘스트', `${src} ${fmt(p.have)} · 필요 ${fmt(p.left * p.goal)}${p.shared ? ` (공용 · ${p.chars}명 몫)` : ''}`);
   const mats = el('span', 'mats');
   for (const u of p.uses || []) mats.appendChild(el('span', u.use > u.held ? 'short' : '', `${u.name} ${fmt(u.use)} / 보유 ${fmt(u.held)}`));
   fact('재료', mats);
