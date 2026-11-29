@@ -809,10 +809,12 @@ function drawItems() {
   const skills = Object.fromEntries(snap.skills.map((s) => [s.name, s]));
   let prev = null;
   for (const i of snap.items) {
-    // the skill glyph replaces the per-skill heading line; a gap marks a new skill
-    const row = el('div', 'row' + (i.state === 'done' ? ' done' : '') + (prev && prev !== i.skill ? ' newskill' : ''));
+    // town by town (feed: catalog town_order - each row's chip names it): a thin line where the town changes (the
+    // grouping now - no skill gaps inside a town: they nearly all differ, the list would only grow)
+    const cut = prev && prev.town !== i.town ? ' newtown' : '';
+    const row = el('div', 'row' + (i.state === 'done' ? ' done' : '') + cut);
     row.dataset.item = i.item;           // 게임 내 지시: the right-click (main.js decides whether it offers anything)
-    prev = i.skill;
+    prev = i;
     const ic = glyph(i.skill, 'row');
     ic.title = skills[i.skill] ? skillTip(skills[i.skill]) : i.skill;
     row.append(ic);
@@ -824,7 +826,7 @@ function drawItems() {
     name.onclick = () => {
       if (open.has(i.item)) open.delete(i.item); else open.add(i.item);
       saveJSON('open', [...open]);
-      drawItems();
+      kept(drawItems);
     };
     row.append(name, chip(townAbbr(i.town), 'town', `${i.town || '판매 마을 미기록'} 게시판`));
     const ed = editChip(i.edited);
@@ -1016,9 +1018,14 @@ function drawGrid() {
     h.appendChild(th);
   }
   t.appendChild(h);
+  let town;
   for (const i of snap.items || []) {
-    const tr = el('tr');
+    // town by town as the 품목 tab: a line and the town's short name where it changes
+    const first = i.town !== town;
+    const tr = el('tr', first && town !== undefined ? 'newtown' : '');
+    town = i.town;
     const n = el('td', 'nw');
+    if (first) n.appendChild(span('gtown', townAbbr(i.town)));
     n.append(glyph(i.skill, 'row'), i.item);
     n.title = `${i.item} · ${i.skill}\n판매: ${i.town || '미기록'}`;
     tr.appendChild(n);
@@ -1072,7 +1079,7 @@ const kNum = (v) => (v < 1000 ? String(v) : v < 10000 ? `${Math.floor(v / 100) /
 // past BAR_LAYERS the last layer stays full - the exact value is in the tooltip
 const BAR_LAYERS = 4;
 let storeShort = null;
-addEventListener('resize', () => { if (snap && snap.store && (innerWidth < 260 * textScale()) !== storeShort) drawStore(); });
+addEventListener('resize', () => { if (snap && snap.store && (innerWidth < 260 * textScale()) !== storeShort) kept(drawStore); });
 function barLayers(ratio) {
   const out = [];
   for (let i = 0; i < BAR_LAYERS && ratio > i; i++) {
@@ -1177,8 +1184,53 @@ function drawRuns() {
 
 // --------------------------------------------------------------------- main
 
+// A snapshot redraws every tab from scratch (every 5 s while the stock changes - stockfast); the list must not jump
+// (user 2026-11-29: the 창고 list went back to the top at each stock read). Before: each tab's first row in view and
+// how far it sat from the top; after: the same row (its key: the item, or its first cell's text) put back there -
+// rows above it may have changed height. No such row: the old scrollTop. A tooltip open on a row now replaced moves
+// to the row under the pointer (no flicker; resent only if its text changed).
+const rowKey = (r) => r.dataset.item || (r.cells && r.cells[0] ? r.cells[0].textContent : r.textContent).slice(0, 80);
+function placeOf(tab) {
+  if (!tab.scrollTop) return null;
+  const top = tab.getBoundingClientRect().top;
+  const rows = tab.querySelectorAll('tr, .row');
+  for (const r of rows) {
+    const y = r.getBoundingClientRect().top - top;
+    if (y >= -1) return { key: rowKey(r), y, n: [...rows].filter((x) => rowKey(x) === rowKey(r)).indexOf(r), scroll: tab.scrollTop };
+  }
+  return { key: null, scroll: tab.scrollTop };
+}
+function putBack(tab, p) {
+  if (!p) return;
+  const same = p.key == null ? [] : [...tab.querySelectorAll('tr, .row')].filter((r) => rowKey(r) === p.key);
+  const r = same[Math.min(p.n || 0, same.length - 1)];
+  if (!r) { tab.scrollTop = p.scroll; return; }
+  tab.scrollTop += (r.getBoundingClientRect().top - tab.getBoundingClientRect().top) - p.y;
+}
+let lastPt = null;
+document.addEventListener('mousemove', (e) => { lastPt = [e.clientX, e.clientY]; }, true);
+function keepTip() {
+  if (!tipEl || document.contains(tipEl) || !lastPt) return;
+  const n = (document.elementFromPoint(lastPt[0], lastPt[1]) || { closest: () => null }).closest('[data-tip], .tipm');
+  if (!n) { tipFor(null); return; }
+  const was = JSON.stringify(tipEl.tipModel || tipEl.dataset.tip);
+  tipEl = n;
+  if (JSON.stringify(n.tipModel || n.dataset.tip) !== was) {
+    const r = n.getBoundingClientRect();
+    window.widget.ui('tip', { model: n.tipModel || n.dataset.tip, rect: { x: r.left, y: r.top, w: r.width, h: r.height } });
+  }
+}
+function kept(fn) {
+  const places = [...document.querySelectorAll('.tab')].map((tab) => [tab, placeOf(tab)]);
+  fn();
+  for (const [tab, p] of places) putBack(tab, p);
+  setTimeout(keepTip, 0);           // after the titles became data-tip (a MutationObserver, a microtask later)
+}
 function draw() {
   if (!snap) return;
+  kept(drawAll);
+}
+function drawAll() {
   drawCompact();
   if (!editing) drawAsks();
   drawItems();
@@ -1223,7 +1275,7 @@ window.widget.onFeed((d) => {
     draw();
   } else if (d.type === 'order') {
     running = d.phase === 'done' ? null : d;
-    if (snap) drawItems();
+    if (snap) kept(drawItems);
   } else if (d.type === 'auto-report') {
     autos.push({ id: d.id, item: d.item, rise: d.rise, kind: d.kind, t: Date.now() });
     recentClick.set(d.item, Date.now());     // (no "보고?" for it as well)
@@ -1248,7 +1300,7 @@ window.widget.onFeed((d) => {
     // 글자 % (1.6.0): the reading text only (style.css --text); lines grow, the list fits again
     if (d.text) {
       document.documentElement.style.setProperty('--text', String(d.text / 100));
-      if (snap && snap.store) drawStore();          // its short numbers go by width and 글자 %
+      if (snap && snap.store) kept(drawStore);      // its short numbers go by width and 글자 %
       fitTab(); placeBubble();
     }
   } else if (d.type === 'width') {

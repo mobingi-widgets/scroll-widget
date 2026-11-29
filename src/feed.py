@@ -97,7 +97,7 @@ CAT = None
 
 
 def refresh_catalog():
-    global CAT, SCROLLS, PER_WEEK, PREFIX, QUEST_SUFFIX, TOWN, ROUTE, SHARED, NOT_STORABLE, ACCOUNT
+    global CAT, SCROLLS, PER_WEEK, PREFIX, QUEST_SUFFIX, TOWN, ROUTE, TOWN_ORDER, SHARED, NOT_STORABLE, ACCOUNT
     global BYPRODUCT, TOP_LEVEL, DEFAULT_GOAL, CONSUMABLE, ALL_ITEMS
     c = catalog.load()
     if c is CAT:
@@ -109,6 +109,9 @@ def refresh_catalog():
     QUEST_SUFFIX = c.get("quest_suffix", " 만들기")
     TOWN = {n: it.get("town") for n, it in c["items"].items()}
     ROUTE = c.get("route", [])
+    # the 품목 rows (tab and 계정 grid): town by town, the suggested level high to low (user 2026-11-29) - the
+    # walking route above stays for the towns line
+    TOWN_ORDER = c.get("town_order") or ROUTE[::-1]
     SHARED = catalog.shared()
     NOT_STORABLE = c.get("not_storable", {})
     ACCOUNT = c.get("account_location", "account_storage")
@@ -736,6 +739,10 @@ def build(record, key, recipes, stock, scrolls, quests, skills, tracker, account
         "reported": sum(c["reported"] for c in chars_out), "want": target * PER_WEEK * len(ALL_ITEMS),
         "report_want": target * Q * len(ALL_ITEMS), "quests_per_item": Q, "quests_confirmed": q_ok,
     }
+
+    # town by town (TOWN_ORDER), catalog order inside a town; an item with no town last
+    rank = {t: n for n, t in enumerate(TOWN_ORDER)}
+    items_out.sort(key=lambda i: rank.get(i["town"], len(rank)))
 
     towns_out = town_stats((char or {}).get("items", {}))
 

@@ -91,6 +91,16 @@ check("...an unknown character or item: nothing", ws.crafted_load(WEEK)["chars"]
 feed.record_cmd({"cmd": "crafted-add", "key": KEY, "item": SWORD, "n": 2}, None)
 check("...any character, not only the one logged in", ws.crafted(ws.crafted_load(WEEK), KEY, SWORD) == 2)
 
+# the 품목 rows town by town (user 2026-11-29): catalog town_order (이멘마하 -> ... -> 티르코네일, the suggested level
+# high to low), the catalog's own order inside a town - the snapshot's items in that order (the tab and the grid read it)
+towns = [i["town"] for i in none["items"]]
+order = feed.CAT["town_order"]
+check("items town by town: 이멘마하 · 반호르 · 콜헨 · 던바튼 · 티르코네일", order == ["이멘마하", "반호르", "콜헨", "던바튼", "티르코네일"]
+      and towns == sorted(towns, key=order.index) and towns[0] == "이멘마하" and towns[-1] == "티르코네일", json.dumps(towns, ensure_ascii=False))
+cat_order = list(feed.CAT["items"])
+check("...inside a town: the catalog's order", all([i["item"] for i in none["items"] if i["town"] == t] == [x for x in cat_order if feed.TOWN[x] == t] for t in order))
+check("...the towns line keeps the walking route (티르코네일 first)", feed.ROUTE[0] == "티르코네일")
+
 print(f"{n} checks")
 print("ALL OK" if ok else "SOME FAILED")
 sys.exit(0 if ok else 1)

@@ -51,6 +51,13 @@ app.whenReady().then(async () => {
     s = await state();
     t.check('the name -> opens the character mode (품목 · 재료 · 창고 · 기록); its dot leaves the name (the 창고 tab has it)', s.open && s.mode === 'char'
       && (await visibleTabs()) === '품목,재료,창고●,기록'.replace('●', '') && !s.nameDot, `${JSON.stringify(s)} ${await visibleTabs()}`);
+    await js("document.querySelector('[data-tab=items]').click()");
+    await wait(150);
+    const towns = await js("[...document.querySelectorAll('#tab-items .row[data-item]')].map((r) => [(r.querySelector('.chip.town') || {}).textContent, r.classList.contains('newtown')])");
+    t.check('품목 town by town (the snapshot\'s order): 이멘 first, 티르 last, a line at each of the 4 changes and only there',
+      towns.length === items.length && towns[0][0] === '이멘' && towns[towns.length - 1][0] === '티르'
+      && towns.every(([tw, line], k) => line === (k > 0 && towns[k - 1][0] !== tw)) && towns.filter(([, line]) => line).length === 4, JSON.stringify(towns));
+    await shot('char-open-items');
     await js("document.querySelector('[data-tab=store]').click()");
     await wait(150);
     await shot('char-open-store');
@@ -64,6 +71,9 @@ app.whenReady().then(async () => {
     t.check('...✓ where reported, 1 where a quest is left', grid.slice(1).every((row) => row.slice(1, -1).every((v) => v === '✓' || v === '1')) && grid.slice(1).some((row) => row.includes('1')) && grid.slice(1).some((row) => row.includes('✓')));
     t.check('column heads: two letters - first and last when names start alike (the fixture names share a start)',
       JSON.stringify(grid[0].slice(1, -1)) === JSON.stringify(chars.map((c) => c.name[0] + c.name[c.name.length - 1])), JSON.stringify(grid[0]));
+    t.check('the grid town by town: a line where the town changes (4), its short name on the first row (이멘 · 반호 · 콜헨 · 던바 · 티르)',
+      await js("document.querySelectorAll('#tab-grid tr.newtown').length") === 4
+      && (await js("[...document.querySelectorAll('#tab-grid .gtown')].map((e) => e.textContent).join(',')")) === '이멘,반호,콜헨,던바,티르');
     await shot('account-open-grid');
     // before the weekly reset: a started, unreported quest - "!" in its cell, a line in the band (the character's)
     const cur = chars.find((c) => c.current) || chars[0];

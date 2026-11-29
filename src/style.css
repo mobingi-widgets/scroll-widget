@@ -209,6 +209,8 @@ tr.quiet td { opacity: .45; }
 #tab-grid th.cur { color: var(--white); }
 #tab-grid td.cur { background: rgba(255,255,255,.04); }
 #tab-grid td.risk { color: var(--yellow); font-weight: 700; }      /* dropped at the reset unless reported */
+#tab-grid tr.newtown td { border-top: 1px solid var(--line); }
+#tab-grid .gtown { float: right; margin-left: 3px; color: var(--dim); font-size: calc(var(--text) * 9.5px); line-height: calc(var(--text) * 15px); }
 /* 창고: never wider than the tab - the name takes the rest and ends in ...; the numbers fixed (short = 1.2k when narrow);
    the 비축율 bar is each row's background (renderer barLayers: a layer per 100 %, stacked = darker) */
 #tab-store { --bar: rgba(23, 168, 138, .2); overflow-x: hidden; }
@@ -242,7 +244,7 @@ body:not(.left) #chips-skills { margin-right: 0; margin-left: -24px; }
 .glyph img { width: 100%; height: 100%; object-fit: contain; filter: drop-shadow(0 0 1px rgba(0,0,0,.8)); }
 .glyph.txt { font-size: 9px; color: var(--white); }
 .glyph.row { width: 14px; height: 14px; flex: none; opacity: .9; }
-.row.newskill { margin-top: 4px; }
+.row.newtown { margin-top: 2px; padding-top: 1px; border-top: 1px solid var(--line); }   /* 품목: town by town - as tall as the skill gap (4 px) */
 .chip.edit { background: rgba(124, 196, 255, .30); padding: 0 3px; }
 svg.wing { width: 14px; height: 14px; vertical-align: -3px; overflow: visible; }
 svg.wing path { fill: #ffffff; filter: drop-shadow(0 0 1px rgba(0,0,0,.8)); }
