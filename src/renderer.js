@@ -733,7 +733,7 @@ function drawAsks() {
 function drawChars() {
   const box = $('tab-chars');
   box.replaceChildren();
-  const chars = (snap.chars || []).slice().sort((a, b) => (b.current - a.current) || String(b.last_seen).localeCompare(String(a.last_seen)));
+  const chars = snap.chars || [];          // the feed's fixed order (first seen first); the one logged in has ◆
   if (!chars.length) { box.appendChild(el('div', 'empty', '–')); return; }
   for (const c of chars) {
     const row = el('div', 'row');

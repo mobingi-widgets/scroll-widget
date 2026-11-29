@@ -101,6 +101,15 @@ cat_order = list(feed.CAT["items"])
 check("...inside a town: the catalog's order", all([i["item"] for i in none["items"] if i["town"] == t] == [x for x in cat_order if feed.TOWN[x] == t] for t in order))
 check("...the towns line keeps the walking route (티르코네일 first)", feed.ROUTE[0] == "티르코네일")
 
+# the characters in a fixed order (user 2026-11-29): first seen first - the one logged in is not lifted to the top
+rc = record()
+rc["chars"][KEY]["first_seen"] = "2026-11-20 10:00:00"
+rc["chars"] = {"900|나중": {"name": "나중", "fp": {"weight": 900, "job": "궁수"}, "first_seen": "2026-11-25 10:00:00", "items": {}},
+               "800|처음": {"name": "처음", "fp": {"weight": 800, "job": "궁수"}, "first_seen": "2026-11-01 10:00:00", "items": {}},
+               KEY: rc["chars"][KEY], "700|모름": {"name": "모름", "fp": {"weight": 700, "job": "궁수"}, "items": {}}}
+order = [c["name"] for c in feed.build(rc, KEY, RECIPES, STOCK, {}, {}, {}, tr, {}, {"week": WEEK, "chars": {}})["chars"]]
+check("characters: first seen first, the logged-in one in its place (not on top), never seen last", order == ["처음", "시험", "나중", "모름"], json.dumps(order, ensure_ascii=False))
+
 print(f"{n} checks")
 print("ALL OK" if ok else "SOME FAILED")
 sys.exit(0 if ok else 1)

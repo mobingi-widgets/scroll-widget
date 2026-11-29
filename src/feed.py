@@ -744,6 +744,10 @@ def build(record, key, recipes, stock, scrolls, quests, skills, tracker, account
     rank = {t: n for n, t in enumerate(TOWN_ORDER)}
     items_out.sort(key=lambda i: rank.get(i["town"], len(rank)))
 
+    # the characters in a fixed order - first seen first (user 2026-11-29: the one logged in is not lifted to the top;
+    # the band shows it, the ◆ marks it) - the 캐릭 tab and the 계정 grid's columns
+    chars_out.sort(key=lambda c: (c["first_seen"] is None, c["first_seen"] or ""))
+
     towns_out = town_stats((char or {}).get("items", {}))
 
     strays = {k: v for k, v in scrolls.items() if k not in ALL_ITEMS}
