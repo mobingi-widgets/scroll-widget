@@ -1162,6 +1162,7 @@ function setExpanded(on) {
   document.body.classList.toggle('expanded', on);
   window.widget.ui('expanded', on);
   modeDots();
+  if (on) window.widget.cmd({ cmd: 'stock' });     // opened to look: the stock now (feed.py, 2026-11-29)
 }
 window.__setExpanded = setExpanded;   // used by the screenshot check
 

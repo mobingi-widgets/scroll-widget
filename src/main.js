@@ -614,6 +614,15 @@ function place() {
   if (toast) toast.place();             // follows the game window and the zoom
 }
 
+// The feed watches the bag's weight to show stock changes within seconds (feed.py WEIGHT_EVERY) - not while the
+// overlay is out of sight (2026-11-29). Said when it changes, and again to a restarted feed.
+let feedQuiet = null;
+function tellQuiet(quiet) {
+  if (quiet === feedQuiet || !feed) return;
+  feedQuiet = quiet;
+  toFeed({ cmd: 'quiet', on: quiet });
+}
+
 function updateVisibility() {
   if (!win || win.isDestroyed()) return;
   let visible;
@@ -622,6 +631,7 @@ function updateVisibility() {
   else if (cfg.show === 'always') visible = true;
   else visible = !game.found ? true : (!game.minimized && (game.front === 'game' || game.front === 'self'));
   if (SHOT || DEMO) visible = true;
+  tellQuiet(!visible);
   if (visible && !win.isVisible()) win.showInactive();
   if (!visible && win.isVisible()) win.hide();
   if (visible) raise();
@@ -678,6 +688,8 @@ function startFeed() {
   });
   sync.feedDead = false;
   if (autoHidden()) toFeed({ cmd: 'pause' });      // hidden for want of a game (a quiet start, a restarted feed)
+  feedQuiet = null;                                  // a new feed: tell it again whether the overlay is in sight
+  tellQuiet(!(win && !win.isDestroyed() && win.isVisible()));
   toFeed({ cmd: 'store-bought', items: cfg.storeBought || [] });   // 창고 tab: bought at the auction (kept here)
   let buf = '';
   feed.stdout.setEncoding('utf8');

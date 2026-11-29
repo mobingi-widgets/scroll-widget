@@ -79,8 +79,15 @@ RUNS = paths.data_dir()
 
 # polling, in seconds - kept low on purpose (about 8 game calls a minute): the game is not
 # ours to load, and nothing here changes faster than this matters
-EVERY = {"fast": 30, "stock": 60, "works": 300, "recipes": 1800}
+EVERY = {"fast": 30, "stock": 30, "works": 300, "recipes": 1800}
 EXP_EVERY = 10      # 보고 자동 체크: get_my_info alone, only while something could be reported now (autocheck.py)
+# Stock shown sooner (user 2026-11-29): the bag's weight is looked at every WEIGHT_EVERY s (get_inventory - the weights
+# only, a light read; any get_my_info on the way counts too) and a change reads the stock at once - gathering, crafting,
+# storage moves and reports all change it. Not while the overlay is out of sight, the game window hidden or the
+# connector closed. Stock reads stay at least STOCK_GAP apart however fast the weight moves.
+WEIGHT_EVERY = 5
+STOCK_GAP = 5
+MIN_WAIT = 1.0      # the loop never waits less than this between rounds
 
 # Game data from catalog.json (the widget's item catalog), as module names; refreshed
 # when the file changes. Who makes what: the main gathers for everyone and crafts the
@@ -208,6 +215,30 @@ def read_quests():
 
 def read_info():
     return call("get_my_info", log=False)
+
+
+def bag_weight(x):
+    """A current bag weight as read, or None - a loading screen answers 0 or FLT_MAX (3.4e38)."""
+    x = x.get("Value") if isinstance(x, dict) else x
+    try:
+        w = float(x)
+    except (TypeError, ValueError):
+        return None
+    return w if math.isfinite(w) and 0 < w < 1e7 else None
+
+
+def info_weight(info):
+    """The bag's current weight out of a get_my_info body (Vitals.InventoryWeightCurrent)."""
+    return bag_weight(((info or {}).get("Vitals") or {}).get("InventoryWeightCurrent")) if isinstance(info, dict) else None
+
+
+def read_weight():
+    """The bag's current weight alone (get_inventory: the weights, nothing else)."""
+    body = call("get_inventory", log=False)
+    if not isinstance(body, dict):
+        return None
+    w = bag_weight(body.get("CurrentInventoryWeightAsDecimal"))
+    return w if w is not None else bag_weight(body.get("CurrentInventoryWeight"))
 
 
 def read_wings():
@@ -719,6 +750,7 @@ def emit(obj):
 
 
 GAME_TITLE = "마비노기 모바일"
+GAME = {"found": None, "minimized": False}     # the game window as watch_game_window last saw it (None: not known yet)
 
 
 def watch_game_window(owner_pid, period=0.25):
@@ -768,6 +800,7 @@ def watch_game_window(owner_pid, period=0.25):
                      "minimized": bool(user32.IsIconic(h)), "front": front}
         else:
             state = {"type": "gamewin", "found": False}
+        GAME.update(found=state["found"], minimized=bool(state.get("minimized")))   # the bag-weight watch looks here
         if state != last:
             emit(state)
             last = state
@@ -1035,6 +1068,26 @@ def main():
     due["exp"] = 0
     cache["stock_at"] = None
     cache["places"] = {}           # {Location: {name: n}} of the last stock read (the 창고 tab)
+    # the bag-weight watch (WEIGHT_EVERY): the last weight seen and whose; quiet = the overlay is out of sight
+    due["weight"] = 0
+    bag = {"w": None, "key": None, "stock_at": 0.0}
+    quiet = False
+
+    def watching():
+        """Look at the bag's weight now and then? Only with the overlay in sight, the game window up and the connector
+        open, for a known character (a weight before then is nobody's)."""
+        return (not quiet and connector == "ok" and bool(key and fp)
+                and GAME["found"] is not False and not GAME["minimized"])
+
+    def saw_weight(w, now, baseline=False):
+        """A bag weight read (get_inventory, or any get_my_info on the way - one read serves both). Changed since the
+        last one of this character: the stock is read now, STOCK_GAP after the last stock read at the soonest."""
+        if w is None:
+            return
+        due["weight"] = now + WEIGHT_EVERY
+        if not baseline and bag["w"] is not None and bag["key"] == key and abs(w - bag["w"]) > 1e-6:
+            due["stock"] = min(due["stock"], max(now, bag["stock_at"] + STOCK_GAP))
+        bag["w"], bag["key"] = w, key
 
     def look(skills):
         """보고 자동 체크 on a reading of the logged-in character's skills (autocheck.py). -> the record changed?
@@ -1086,6 +1139,8 @@ def main():
                 STORE["bought"] = {i for i in (cmd.get("items") or []) if i in AUCTION}
             elif kind == "wings_reset":
                 wings.set_reset(cmd.get("value"))
+            elif kind == "quiet":
+                quiet = bool(cmd.get("on"))
             elif kind in RECORD_CMDS:
                 key = record_cmd(cmd, key)
             elif kind in ORDER_CMDS:
@@ -1132,6 +1187,7 @@ def main():
                             emit({"type": "char", "key": new_key})
                         dirty = True
                     key = new_key
+                    saw_weight(info_weight(info), now)      # (this read's bag weight: no get_inventory for a while)
                 cache["skills"] = {s.get("DisplayName"): s for s in info.get("LivingSkills", []) or []}
                 cache["quests"] = read_quests()
                 # tracker evidence of a bought+used scroll: not for a character still to be confirmed
@@ -1150,21 +1206,28 @@ def main():
                 info = read_info()
                 new_fp = ws.fingerprint(info)
                 if new_fp and same_char(new_fp, fp):
+                    saw_weight(info_weight(info), now)
                     if look({s.get("DisplayName"): s for s in info.get("LivingSkills", []) or []}):
                         dirty = True
                 else:
                     autoc.reset("char")
                 due["exp"] = now + EXP_EVERY
+            if watching() and now >= due["weight"] and now < due["stock"]:
+                # the bag's weight alone (a stock read due anyway reads it too): changed -> the stock now
+                saw_weight(read_weight(), now)
             if now >= due["stock"]:
                 # Bag + storages and the wings balance, between two fingerprint reads:
                 # both are per character, so they count only if one character was on
                 # throughout. One bracket for both keeps the calls per minute down.
-                before = ws.fingerprint(read_info())
+                bag["stock_at"] = now
+                info_b = read_info()
+                before = ws.fingerprint(info_b)
                 places = {}
                 stock, scrolls, account = read_stock(places)
                 balance = read_wings()
                 works = read_works() if now >= due["works"] else None   # the altering queue, every 5 min
-                after = ws.fingerprint(read_info())
+                info_a = read_info()
+                after = ws.fingerprint(info_a)
                 if same_char(before, after):
                     cache["stock"], cache["scrolls"], cache["account"] = stock, scrolls, account
                     cache["stock_at"] = time.time()
@@ -1186,6 +1249,9 @@ def main():
                                 dirty = True
                             due["works"] = now + EVERY["works"]
                     due["stock"] = now + EVERY["stock"]
+                    if key and same_char(after, fp):
+                        saw_weight(info_weight(info_b), now, baseline=True)   # the weight this stock goes with
+                        saw_weight(info_weight(info_a), now)                  # moved while it was read: again soon
                 else:
                     due["stock"] = now + 5    # switching right now - read again shortly
             failures = 0
@@ -1243,7 +1309,8 @@ def main():
         # 보고 자동 체크: look more often only while this character has something it could report now
         armed = bool(key and fp and connector == "ok" and autocheck.ready_items(
             record, key, cache["quests"], cache["stock"], ws.crafted_load(record.get("week")), PER_WEEK))
-        wait = max(1.0, min(due["fast"], due["stock"], due["exp"] if armed else float("inf")) - time.time())
+        wait = max(MIN_WAIT, min(due["fast"], due["stock"], due["exp"] if armed else float("inf"),
+                            due["weight"] if watching() else float("inf")) - time.time())
         try:
             cmd = COMMANDS.get(timeout=wait)
         except queue.Empty:
@@ -1265,6 +1332,12 @@ def main():
             continue
         if kind == "wings_reset":             # ☰: the game's daily reset time ("06:00"; None = midnight)
             wings.set_reset(cmd.get("value"))
+            continue
+        if kind == "quiet":                   # the overlay out of sight (or back): no bag-weight watch meanwhile
+            quiet = bool(cmd.get("on"))
+            continue
+        if kind == "stock":                   # the panel opened, 창고 / 재료 tab: the stock now (STOCK_GAP kept)
+            due["stock"] = min(due["stock"], max(time.time(), bag["stock_at"] + STOCK_GAP))
             continue
         if kind in ("refresh", "recipes", "reread"):
             if kind == "refresh":             # ☰ 지금 새로고침: the snapshot after this answers it

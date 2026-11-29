@@ -332,6 +332,7 @@ const W = { visible: false, loading: false, isDestroyed: () => false, isVisible(
 let hidden = true;
 const { api: mb } = load(MAIN, ['pendingBubble', 'bubble', 'flushBubble', 'updateVisibility'], {
   win: W, toPage: (m) => sent.push(m), hiddenNow: () => hidden, appMode: false, cfg: { show: 'always' }, game: {}, SHOT: null, DEMO: null, raise: () => {},
+  tellQuiet: () => {},                 // (the widget: tells the feed whether the overlay is in sight)
 });
 mb.bubble(FAIL.add);
 check('hidden (at login, no game): the bubble waits', sent.length === 0);
