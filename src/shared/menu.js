@@ -66,10 +66,14 @@ function option(it, o) {
 // on (부팅 시 자동 실행) - its picture in the switch colour.
 function bar(it) {
   const r = el('div', 'bar');
+  // the end (종료): its picture only, in red - set apart from the small buttons (user 2026-11-29: "종료" beside
+  // its picture wrapped to two lines); its name in the hint and for screen readers. The tray's menu keeps the word.
   const add = (b, cls) => {
     const n = el('span', `${cls}${b.disabled ? ' disabled' : ''}${b.on ? ' on' : ''}`);
     n.appendChild(icon(b.icon));
-    if (b.text) n.appendChild(el('span', null, b.text));
+    if (b.text && cls !== 'end') n.appendChild(el('span', null, b.text));
+    n.setAttribute('role', 'button');
+    n.setAttribute('aria-label', b.label || b.text || b.id);
     tipOn(n, b.tip || b.label, `bar:${b.id}`);
     n.addEventListener('click', () => {
       if (b.disabled) return;
