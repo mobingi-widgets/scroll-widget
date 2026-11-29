@@ -20,6 +20,9 @@ stdout. It sends commands back as JSON lines on stdin:
     {"cmd": "order-run", "item": "...", "crafts": n, "key": "...", "consent": n}
                                                      craft it (orders.Order on a thread) -> {"type": "order"} events
     {"cmd": "order-stop"}                            멈춤 (stop_action, free)
+    {"cmd": "crafted-add", "key", "item", "n"}       직접 만든 수: ±n on this week's crafts by hand (no game call)
+    {"cmd": "store-bought", "items": [...]}          창고 tab: bought at the auction (AUCTION) - their inputs are not
+                                                     asked for (the snapshot's "store", the 재료 tab's netting)
     보고 자동 체크 (autocheck.py, user 2026-11-29): {"type": "auto-report", "item", "id", "char"} - a report
     recorded (+1, ✎ 자동 체크, widget_edits.jsonl); {"type": "auto-ask", "skill", "items"} - two fit, which?;
     {"cmd": "auto-undo", "id": n}                    the overlay's 되돌리기 on one
@@ -47,6 +50,7 @@ to run, and a widget refreshing every twenty seconds would bury them.
 """
 from __future__ import annotations
 
+import datetime
 import json
 import math
 import os
@@ -161,9 +165,11 @@ def read_recipes():
     return out
 
 
-def read_stock():
+def read_stock(places=None):
     """Everything consumable in one call: bag + character storage of the
-    logged-in character + account storage. Scrolls only ever sit in the bag."""
+    logged-in character + account storage. Scrolls only ever sit in the bag.
+    places (a dict, optional): filled with {Location: {name: n}} - inventory, character_storage,
+    account_storage - for the 창고 tab (the same call: no read more)."""
     stock = {}
     scrolls = {}
     account = {}         # account storage only - what every character can craft from
@@ -171,6 +177,9 @@ def read_stock():
         name = row.get("DisplayName", "")
         count = row.get("Count", 0) or 0
         stock[name] = stock.get(name, 0) + count
+        if places is not None:
+            where = places.setdefault(row.get("Location") or "?", {})
+            where[name] = where.get(name, 0) + count
         if row.get("Location") == ACCOUNT:
             account[name] = account.get(name, 0) + count
         if name.startswith(PREFIX):
@@ -258,9 +267,11 @@ class WingsTracker:
         self.last_key = None          # which character the previous read in this run belonged to
 
     def day(self, t):
-        reset = self.data.get("reset") or "00:00"
+        """The game day of t: from the daily reset, Korean time (the game's - ws.KST, a fixed UTC+9, whatever this
+        PC's time zone). Unset = 06:00, the game's own reset (user 2026-11-29; it was midnight before)."""
+        reset = self.data.get("reset") or "06:00"
         hh, mm = (int(x) for x in reset.split(":"))
-        return time.strftime("%Y-%m-%d", time.localtime(t - hh * 3600 - mm * 60))
+        return (datetime.datetime.fromtimestamp(t, ws.KST) - datetime.timedelta(hours=hh, minutes=mm)).strftime("%Y-%m-%d")
 
     def set_reset(self, value):
         self.data["reset"] = value
@@ -403,7 +414,7 @@ def read_works():
 
 def net_ledger(direct_main, direct_alt, own, account, incoming, users, main_known=True):
     """ledger.net - the netting rules live there, shared with other tools."""
-    return ledger.net(direct_main, direct_alt, own, account, incoming, users, main_known)
+    return ledger.net(direct_main, direct_alt, own, account, incoming, users, main_known, bought=STORE["bought"])
 
 
 def remember_holdings(record, key, stock, account, recipes):
@@ -438,10 +449,72 @@ def all_materials(record, key, recipes, stock, account, works=None):
     d = ledger.demand(record, recipes, main_own, account, main_key=main, per_week=PER_WEEK, tally=ws.crafted_load(record.get("week")))
     main_known = main_live or bool(mc.get("holdings_at"))
     incoming = (works if main_live and works is not None else dict(mc.get("incoming") or {}))
-    rows_out = ledger.net(d["main"], d["alt"], main_own, account, incoming, d["users"], main_known)
+    rows_out = ledger.net(d["main"], d["alt"], main_own, account, incoming, d["users"], main_known, bought=STORE["bought"])
     return {"rows": rows_out, "pooled": d["pooled"], "main": mc.get("name") or main, "main_live": main_live,
             "main_known": main_known, "incoming_at": None if main_live else mc.get("incoming_at"),
             "main_seen": mc.get("holdings_at"), "target": d["target"], "unseen": d["unseen"]}
+
+
+# ------------------------------------------------------------- 창고 tab (user 2026-11-29)
+
+# bought at the auction instead of made (the tab's switches, kept by the overlay - {"cmd": "store-bought"}): its own
+# need stays, its inputs are not asked for on its account - here and in the 재료 tab's netting alike
+AUCTION = ("합금강괴", "상급 옷감", "상급 가죽")
+STORE = {"bought": set()}
+
+
+def week_need(record, recipes, per_week):
+    """One whole week's need of every material (user 2026-11-29: a stock is kept for weeks - the 비축율's
+    denominator must not shrink as quests are reported): chars_target characters x every quest, nothing held
+    (ledger.demand + ledger.net with no stock), so each row is gross, down the altering chain - less what goes
+    under a material bought at the auction. Shared products: their own count (characters x quests x goal).
+    -> {name: n}"""
+    q, _ = ws.quests_per_item(record, per_week)
+    target = max(record.get("chars_target") or 1, len(record.get("chars", {})))
+    blank = {"chars": {}, "chars_target": target, "goals": record.get("goals", {}),
+             "quests_per_item": record.get("quests_per_item")}
+    d = ledger.demand(blank, recipes, {}, {}, per_week=per_week)
+    out = {r["name"]: r["need"] for r in ledger.net(d["main"], d["alt"], {}, {}, {}, d["users"], bought=STORE["bought"])}
+    for item in SHARED:
+        out[item] = target * q * (record.get("goals", {}).get(item) or DEFAULT_GOAL.get(item, 6))
+    return out
+
+
+def store_view(record, key, recipes, stock, account, places):
+    """The 창고 tab: every material the delivery items can use (ledger.materials - finished equipment is not
+    storable, so not here), where the logged-in character holds it - bag (inventory), character storage, account
+    storage - and the 비축율 = all of it / one whole week's need (week_need; over 100 % = more than a week).
+    dot: held in the bag or character storage and storable in account storage (catalog not_storable: never) -
+    moving it there lets every character craft from it. Other characters: their last seen bag + storage (holdings).
+    -> {rows: [{name, level, inv, char, acc, held, need, ratio, storable, note, dot, bought, others}], dot, bought,
+        auction}"""
+    if not recipes:
+        return None
+    need = week_need(record, recipes, PER_WEEK)
+    names = ledger.materials(recipes)
+    order, level = ledger.order_down(names)
+    inv_all = (places or {}).get("inventory", {})
+    char_all = (places or {}).get("character_storage", {})
+    rows_out = []
+    for n in order:
+        inv, char, acc = inv_all.get(n, 0), char_all.get(n, 0), account.get(n, 0)
+        held = inv + char + acc
+        want = need.get(n, 0)
+        storable = n not in NOT_STORABLE
+        others = []
+        for k, c in record.get("chars", {}).items():
+            h = (c.get("holdings") or {}).get(n, 0)
+            if k != key and h > 0:
+                others.append({"name": c.get("name") or k, "n": h, "at": c.get("holdings_at")})
+        rows_out.append({
+            "name": n, "level": 0 if n in SHARED else level.get(n, 0), "inv": inv, "char": char, "acc": acc, "held": held,
+            "need": want, "ratio": round(held / want, 3) if want else None, "storable": storable,
+            "note": NOT_STORABLE.get(n) if not storable else None, "dot": storable and (inv + char) > 0,
+            "bought": n in STORE["bought"], "shared": n in SHARED, "others": others,
+        })
+    rows_out.sort(key=lambda r: (0 if r["shared"] else 1, r["level"], r["name"]))
+    return {"rows": rows_out, "dot": any(r["dot"] for r in rows_out), "bought": sorted(STORE["bought"]),
+            "auction": list(AUCTION), "target": max(record.get("chars_target") or 1, len(record.get("chars", {})))}
 
 
 def loot_summary(record, recipes, stock, Q, target):
@@ -799,6 +872,22 @@ def record_cmd(cmd, key):
     return key
 
 
+# ------------------------------------------------------------- the game's week
+
+def roll_week(record, now=None):
+    """The game's week turned over (Monday 06:00 KST - ws.roll_week_if_due, the rule the workspace's tools use too):
+    the record starts it (counts to 0, saved at once, logged as a hand fix by "주 자동 넘김" - widget.py undo takes it
+    back) and a toast says so. Off meanwhile: caught up once at the next look. -> the new week, or None."""
+    before = ws.snapshot(record)
+    week = ws.roll_week_if_due(record, now)
+    if not week:
+        return None
+    ws.save(record, "주 자동 넘김")
+    ws.log_edit(before, record, "주 자동 넘김", "new-week", week=week, previous=before.get("week"))
+    emit({"type": "notify", "text": "새 주 시작 (%s) — 구매·사용·보고를 0으로" % week[5:], "level": "info", "by": "위젯"})
+    return week
+
+
 # ------------------------------------------------------------- 게임 내 지시
 
 ORDER = {"order": None, "busy": False, "last": None, "limits": {}}    # the order being carried out (one at a time); limits: what the facilities took, per item (this run)
@@ -915,6 +1004,7 @@ def main():
     armed = False                  # something is ready to report: look every EXP_EVERY s
     due["exp"] = 0
     cache["stock_at"] = None
+    cache["places"] = {}           # {Location: {name: n}} of the last stock read (the 창고 tab)
 
     def look(skills):
         """보고 자동 체크 on a reading of the logged-in character's skills (autocheck.py). -> the record changed?
@@ -925,14 +1015,16 @@ def main():
         read = {}
 
         def stock_now():
-            s, sc, acc = read_stock()
-            read.update(s=s, sc=sc, acc=acc)
+            pl = {}
+            s, sc, acc = read_stock(pl)
+            read.update(s=s, sc=sc, acc=acc, pl=pl)
             return s
         events, _ = autoc.look(time.time(), wings.day(time.time()), key, skills, record, cache["quests"],
                                ws.crafted_load(record.get("week")), cache["recipes"], PER_WEEK,
                                cache["stock"], cache["stock_at"], stock_now)
         if read:
             cache["stock"], cache["scrolls"], cache["account"], cache["stock_at"] = read["s"], read["sc"], read["acc"], time.time()
+            cache["places"] = read["pl"]
         if autoc.started():
             due["stock"] = 0           # a new chain: its own stock to compare with, now
         changed = False
@@ -960,6 +1052,8 @@ def main():
             elif kind == "notify":
                 emit({"type": "notify", "text": cmd.get("text"), "level": cmd.get("level", "info"),
                       "sec": cmd.get("sec"), "by": cmd.get("by")})
+            elif kind == "store-bought":
+                STORE["bought"] = {i for i in (cmd.get("items") or []) if i in AUCTION}
             elif kind == "wings_reset":
                 wings.set_reset(cmd.get("value"))
             elif kind in RECORD_CMDS:
@@ -971,6 +1065,9 @@ def main():
         status, message = "ok", ""
         dirty = False
         record = ws.load()        # the crafting session writes this file too
+        if roll_week(record):     # Monday 06:00 KST passed (or passed while nothing ran): a new week
+            autoc.reset("week")   # (an order running keeps the week it began in - Order.week)
+            seen_ready = set()
         try:
             if refresh_catalog():           # items changed: read their recipes again
                 due["recipes"] = 0
@@ -1033,13 +1130,15 @@ def main():
                 # both are per character, so they count only if one character was on
                 # throughout. One bracket for both keeps the calls per minute down.
                 before = ws.fingerprint(read_info())
-                stock, scrolls, account = read_stock()
+                places = {}
+                stock, scrolls, account = read_stock(places)
                 balance = read_wings()
                 works = read_works() if now >= due["works"] else None   # the altering queue, every 5 min
                 after = ws.fingerprint(read_info())
                 if same_char(before, after):
                     cache["stock"], cache["scrolls"], cache["account"] = stock, scrolls, account
                     cache["stock_at"] = time.time()
+                    cache["places"] = places          # the 창고 tab: bag · character storage · account storage
                     if key and same_char(after, fp):
                         if ws.observe(record, key, scrolls):
                             dirty = True
@@ -1094,6 +1193,7 @@ def main():
         snap = build(record, key, cache["recipes"], cache["stock"], cache["scrolls"],
                      cache["quests"], cache["skills"], tracker, cache["account"], ws.crafted_load(record.get("week")))
         snap["all_materials"] = all_materials(record, key, cache["recipes"], cache["stock"], cache["account"], cache["works"])
+        snap["store"] = store_view(record, key, cache["recipes"], cache["stock"], cache["account"], cache["places"])
         snap["wings"] = cache["wings"]
         snap["wings_daily"] = wings.summary(record, key, time.time())
         snap["runs"], snap["wings_spent_today"] = recent_runs()
@@ -1121,6 +1221,9 @@ def main():
         if kind == "notify":
             emit({"type": "notify", "text": cmd.get("text"), "level": cmd.get("level", "info"),
                   "sec": cmd.get("sec"), "by": cmd.get("by")})
+            continue
+        if kind == "store-bought":            # 창고 tab: bought at the auction (the overlay keeps the choice)
+            STORE["bought"] = {i for i in (cmd.get("items") or []) if i in AUCTION}
             continue
         if kind == "wings_reset":             # ☰: the game's daily reset time ("06:00"; None = midnight)
             wings.set_reset(cmd.get("value"))

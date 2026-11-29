@@ -983,6 +983,71 @@ function drawSkills() {
   }
 }
 
+// ------------------------------------------------------------------- store
+
+// 창고 tab (user 2026-11-29 - one more tab, beside 재료; the 스킬 tab stays: it keeps the week's EXP gains): what the
+// delivery items can use, where the logged-in character holds it, and the 비축율 against one whole week (every
+// character's quests - over 100 % is more than a week, shown as it is). A red dot: in the bag or character storage,
+// and account storage takes it - moved there, every character crafts from it. The switches: bought at the auction -
+// their inputs drop out of the need (and out of the 재료 tab's netting).
+const n0 = (v) => (v ? fmt(v) : '·');
+function drawStore() {
+  const box = $('tab-store');
+  box.replaceChildren();
+  const S = snap.store;
+  const tabBtn = document.querySelector('#ptabs button[data-tab="store"]');
+  if (tabBtn) {
+    // the tab's dot: an inline dot after its label (a positioned ::after squashed the button's label - 2026-11-29)
+    tabBtn.classList.toggle('dotted', !!(S && S.dot));     // (not 'rdot': that is the dot's own class)
+    tabBtn.replaceChildren('창고', ...(S && S.dot ? [span('rdot tabdot')] : []));
+    tabBtn.title = S && S.dot ? '창고 — 계정 창고로 옮길 수 있는 재료가 가방·캐릭터 창고에 있음' : '창고 — 인벤 · 캐릭터 창고 · 계정 창고 · 비축율';
+  }
+  if (!S) { box.appendChild(el('div', 'empty', '레시피 읽는 중')); return; }
+  const sw = el('div', 'chips sub');
+  sw.appendChild(span('dim', '경매 구매'));
+  for (const name of S.auction) {
+    const on = S.bought.includes(name);
+    const c = chip(name, `hit ${on ? 'teal' : 'off'}`, on ? `${name}: 경매로 삼 — 그 하위 재료는 이 몫을 빼고 셉니다(재료 탭도) · 누르면 끔`
+      : `${name}를 경매로 산다면 — 누르면 그 하위 재료 필요량에서 이 몫을 뺍니다`);
+    c.onclick = () => window.widget.ui('store-bought', name);
+    sw.appendChild(c);
+  }
+  box.appendChild(sw);
+  const t = el('table', 'store');
+  const h = el('tr');
+  for (const [txt, cls, tip] of [
+    ['재료', '', '스크롤 납품에 쓰이는 재료 · 공용 완성품(장비는 계정 창고에 못 넣어 빠짐)\n● = 가방·캐릭터 창고에 있고 계정 창고에 넣을 수 있음'],
+    ['인벤', 'r', '접속 캐릭터의 가방'],
+    ['창고', 'r', '접속 캐릭터의 캐릭터 창고'],
+    ['계정', 'r', '계정 창고 — 모든 캐릭터가 씀'],
+    ['비축', 'r', `보유(인벤+창고+계정) ÷ 한 주 필요량 — ${S.target}명 · 퀘스트 전부, 보고 진행과 무관\n100%를 넘으면 그만큼 몇 주치`]]) {
+    const th = el('th', cls, txt);
+    th.title = tip;
+    h.appendChild(th);
+  }
+  t.appendChild(h);
+  for (const r of S.rows) {
+    const quiet = !r.storable || (!r.held && !r.need);
+    const tr = el('tr', `${r.level && !r.shared ? 'sub' : ''}${quiet ? ' quiet' : ''}`);
+    const n = el('td', 'nw');
+    if (r.level && !r.shared) n.style.paddingLeft = `${2 + r.level * 4}px`;
+    if (r.dot) n.appendChild(span('rdot'));
+    n.append(r.name);
+    const tip = [r.name, `인벤 ${fmt(r.inv)} · 캐릭터 창고 ${fmt(r.char)} · 계정 창고 ${fmt(r.acc)}`];
+    if (r.dot) tip.push('계정 창고로 옮기면 다른 캐릭터도 씁니다');
+    if (!r.storable) tip.push(`계정 창고에 넣을 수 없음${r.note ? ` — ${r.note}` : ''}`);
+    if (r.bought) tip.push('경매로 삼 — 하위 재료는 이 몫을 빼고 셈');
+    for (const o of r.others || []) tip.push(`${o.name}: ${fmt(o.n)}${o.at ? ` (${String(o.at).slice(5, 16)} 확인)` : ''}`);
+    n.title = tip.join('\n');
+    const ratio = el('td', 'r nw', r.ratio == null ? '–' : `${Math.round(r.ratio * 100)}%`);
+    ratio.title = r.need ? `보유 ${fmt(r.held)} / 한 주 필요 ${fmt(r.need)}${r.ratio >= 1 ? ` — 약 ${(Math.floor(r.ratio * 10) / 10).toLocaleString('ko-KR')}주치` : ''}`
+      : '한 주 필요 없음';
+    tr.append(n, el('td', 'r', n0(r.inv)), el('td', 'r', n0(r.char)), el('td', 'r', n0(r.acc)), ratio);
+    t.appendChild(tr);
+  }
+  box.appendChild(t);
+}
+
 // -------------------------------------------------------------------- runs
 
 function drawRuns() {
@@ -1012,6 +1077,7 @@ function draw() {
   drawItems();
   drawChars();
   drawMats();
+  drawStore();
   drawSkills();
   drawRuns();
 }

@@ -182,6 +182,16 @@ td.r, th.r { text-align: right; font-variant-numeric: tabular-nums; }
 .chip.blue   { background: rgba(70, 150, 230, .55); }
 .chip.green  { background: rgba(40, 170, 110, .55); }
 .chip.town   { background: transparent; color: var(--dim); padding: 0 2px; }
+/* 창고 tab (user 2026-11-29): the auction switches (on: teal, off: greyed), a red dot = in the bag / character
+   storage and account storage takes it (on the row and on the tab), quiet rows (nothing held or needed, or not
+   storable) greyed - greying, not colours, says "nothing to do" */
+.chip.teal { background: var(--teal); cursor: pointer; }
+.chip.off  { color: var(--dim); background: rgba(255,255,255,.06); cursor: pointer; }
+.rdot { display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: var(--red); margin-right: 3px; vertical-align: 1px; }
+.rdot.tabdot { margin: 0 0 0 3px; vertical-align: 2px; }      /* on the 창고 tab: after its label */
+tr.quiet td { opacity: .45; }
+#tab-store table tr > :first-child { width: 100%; }
+#tab-store .chips.sub { margin-bottom: 3px; gap: 3px; }
 .pill.unnamed { background: #c98a1c; }
 
 /* life-skill badge as the game draws it: glyph in a ring that fills with EXP,

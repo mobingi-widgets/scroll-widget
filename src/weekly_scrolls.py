@@ -18,7 +18,7 @@ one is added the first time it is seen, and the user names it.
 
 Format (version 2):
 {
- "version": 2, "week": "YYYY-MM-DD", "note": "...",
+ "version": 2, "week": "YYYY-MM-DD", "note": "...",        # week: the game week's Monday (roll_week_if_due, 06:00 KST)
  "goals": {"<품목>": required count},                 # read off the tracker; overrides catalog.json
  "chars": {
    "<key>": {"name": "...", "fp": {"weight": 1800, "job": "...", "combat": 100000},
@@ -44,6 +44,8 @@ one bought-and-used scroll.
 """
 from __future__ import annotations
 
+import copy
+import datetime
 import json
 import math
 import os
@@ -308,6 +310,68 @@ def delete(data, key):
         data["current"] = None
     if data.get("main") == key:
         data.pop("main")
+
+
+# ------------------------------------------------------------- the game's week
+# The game's weekly reset is Monday 06:00, Korean time - the game server's, UTC+9 (user 2026-11-29). Counted from the
+# epoch at that fixed offset, so the PC's own time zone never moves it.
+KST = datetime.timezone(datetime.timedelta(hours=9), "KST")
+RESET_WEEKDAY = 0           # Monday
+RESET_HOUR = 6
+
+
+def week_start(now=None):
+    """The date (YYYY-MM-DD, KST) of the Monday whose 06:00 is the last weekly reset at `now` (epoch seconds)."""
+    t = datetime.datetime.fromtimestamp(time.time() if now is None else now, KST)
+    start = (t - datetime.timedelta(days=(t.weekday() - RESET_WEEKDAY) % 7)).replace(hour=RESET_HOUR, minute=0, second=0, microsecond=0)
+    if t < start:
+        start -= datetime.timedelta(days=7)
+    return start.strftime("%Y-%m-%d")
+
+
+def roll_week_if_due(data, now=None):
+    """The record's week, moved on to the game's when its reset has passed (new_week: counts to 0, the bag's scroll
+    count kept as the baseline). The same Monday or a later week: nothing. Weeks missed while nothing ran: once, to
+    the last. Reports made before 06:00 stay in the old week. The overlay and the workspace's tools use this one rule.
+    -> the new week (YYYY-MM-DD), or None when nothing moved."""
+    due = week_start(now)
+    if str(data.get("week") or "") >= due:
+        return None
+    new_week(data, due)
+    return due
+
+
+# --------------------------------------------------- the hand-fix log (widget.py's)
+# <data>/widget_edits.jsonl: [path, old, new] leaf changes ("__missing__" = not there) - widget.py undo reads them.
+EDITS_PATH = paths.data("widget_edits.jsonl")
+MISSING = "__missing__"
+
+
+def _diff(old, new, path=()):
+    if isinstance(old, dict) and isinstance(new, dict):
+        out = []
+        for k in sorted(set(old) | set(new), key=str):
+            if not path and k in ("updated_at", "updated_by"):
+                continue
+            out += _diff(old.get(k, MISSING), new.get(k, MISSING), path + (k,))
+        return out
+    return [] if old == new else [[list(path), old, new]]
+
+
+def log_edit(before, after, by, cmd, **extra):
+    """An entry in widget_edits.jsonl for a change the program made by itself (as widget.py logs a hand fix), so it
+    can be seen and undone. -> its id (None when nothing changed)."""
+    changes = _diff(before, after)
+    if not changes:
+        return None
+    eid = int(time.time() * 1000)
+    with open(EDITS_PATH, "a", encoding="utf-8") as fh:
+        fh.write(json.dumps({"id": eid, "t": _now(), "by": by, "cmd": cmd, **extra, "changes": changes}, ensure_ascii=False) + "\n")
+    return eid
+
+
+def snapshot(data):
+    return copy.deepcopy(data)
 
 
 def new_week(data, week):

@@ -122,7 +122,7 @@ def demand(record, recipes, stock_main, account, main_key=None, per_week=None, t
             "target": target, "unseen": unseen, "main_key": main}
 
 
-def net(direct_main, direct_alt, stock_main, account, incoming=None, users=None, main_known=True, alter=None):
+def net(direct_main, direct_alt, stock_main, account, incoming=None, users=None, main_known=True, alter=None, bought=None):
     """Net requirements, top down, on one ledger (user, 2026-11-27).
 
     For each material, parents first: need = direct demand + what its parents'
@@ -139,6 +139,9 @@ def net(direct_main, direct_alt, stock_main, account, incoming=None, users=None,
        alter_runs, alter_known, alter_secs, facility, users, not_storable, hint, unsure}
     `short` of a row with alter_runs is covered by those runs; a row without them has to
     be gathered or bought. unsure = the main's stock is unknown (main_known=False).
+    bought: materials bought at the auction (the overlay's 창고 tab, user 2026-11-29 - 합금강괴 · 상급 옷감 ·
+    상급 가죽): its own row's need stays, its shortfall is not made into altering runs, so its inputs are
+    not asked for on its account (row "bought": true).
     """
     cat = catalog.load()
     alter = cat.get("alter_recipes", {}) if alter is None else alter
@@ -168,7 +171,7 @@ def net(direct_main, direct_alt, stock_main, account, incoming=None, users=None,
             short = alt_gap - move + max(-acc_left, 0)
         r = alter.get(n)
         runs = 0
-        if short > 0 and r:
+        if short > 0 and r and n not in (bought or ()):     # (bought at the auction: its inputs are not asked for)
             runs = math.ceil(short / (r.get("per_work") or 3))
             for child, qty in (r.get("inputs") or {}).items():
                 derived.setdefault(child, {})[n] = derived.get(child, {}).get(n, 0) + runs * qty
@@ -181,6 +184,6 @@ def net(direct_main, direct_alt, stock_main, account, incoming=None, users=None,
             "facility": r.get("facility") if r else None,
             "users": sorted(set(users.get(n, set())) | set(from_parents)),
             "not_storable": n in not_storable, "hint": byproducts.get(n),
-            "unsure": (not main_known) and nm > 0 and short > 0,
+            "unsure": (not main_known) and nm > 0 and short > 0, "bought": n in (bought or ()),
         })
     return rows_out

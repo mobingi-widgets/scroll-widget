@@ -179,7 +179,7 @@ def info():
             "LivingSkills": list(state["skills"].values())}
 
 
-def stock():
+def stock(places=None):
     if state["closed"]:
         raise game.MMError("get_items -> exit 5", 5)
     state["stocks"] += 1

@@ -678,6 +678,7 @@ function startFeed() {
   });
   sync.feedDead = false;
   if (autoHidden()) toFeed({ cmd: 'pause' });      // hidden for want of a game (a quiet start, a restarted feed)
+  toFeed({ cmd: 'store-bought', items: cfg.storeBought || [] });   // 창고 tab: bought at the auction (kept here)
   let buf = '';
   feed.stdout.setEncoding('utf8');
   feed.stdout.on('data', (chunk) => {
@@ -908,8 +909,9 @@ function menuItems() {
     options: [['hide', '숨김'], ['window', '창']].map(([id, l]) => ({ id, label: l, on: cfg.noGame === id })),
   });
   items.push({
-    type: 'segment', id: 'wings', label: '날개 하루', tip: '날개 증감의 하루 경계 (게임 일일 초기화 시각)',
-    options: [[null, '미정'], ['05:00', '5시'], ['06:00', '6시'], ['07:00', '7시'], ['09:00', '9시']].map(([id, l]) => ({ id: id || '', label: l, on: (sync.wingsReset || null) === id })),
+    type: 'segment', id: 'wings', label: '날개 하루', tip: '날개 증감의 하루 경계 — 게임 일일 초기화 시각(한국 시간, 기본 6시)',
+    // unset = 06:00, the game's own daily reset (user 2026-11-29) - Korean time, as the week (feed.py WingsTracker.day)
+    options: [['05:00', '5시'], ['06:00', '6시'], ['07:00', '7시'], ['09:00', '9시']].map(([id, l]) => ({ id, label: l, on: (sync.wingsReset || '06:00') === id })),
   });
   items.push(...(toast ? toast.menuItems() : []));      // 알림 [끔 | where]
   items.push({ type: 'stepper', id: 'scale', label: '배율', value: cfg.scale, unit: '%', ...SCALE, tip: '위젯·메뉴·말풍선 전체 크기' });
@@ -1137,6 +1139,12 @@ ipcMain.on('ui', (_e, action, arg) => {
   } else if (action === 'height') {
     const h = Math.max(30, Math.ceil(Number(arg) || 0));   // CSS px; place() applies the zoom
     if (h !== height) { height = h; place(); }
+  } else if (action === 'store-bought') {
+    // 창고 tab: 합금강괴 · 상급 옷감 · 상급 가죽 bought at the auction - on / off, kept in the settings (1.11.1 ignores it)
+    const s = new Set(Array.isArray(cfg.storeBought) ? cfg.storeBought : []);
+    if (s.has(arg)) s.delete(arg); else s.add(String(arg));
+    saveCfg({ storeBought: [...s] });
+    toFeed({ cmd: 'store-bought', items: [...s] });
   } else if (action === 'row-menu') {
     // an item row's right-click: 게임 내 지시's menu at the pointer (제작: its consent card the first time)
     if (orderUi && !(ctx && ctx.isOpen())) orderUi.rowMenuFor(String(arg || ''));
