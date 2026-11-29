@@ -1,6 +1,6 @@
 #!/usr/bin/env python
 # -*- coding: utf-8 -*-
-"""feed.py - data behind the weekly delivery overlay. Free reads only.
+"""feed.py - data behind the weekly delivery overlay. Free reads only - but for 게임 내 지시.
 
 The Electron window spawns this once and reads one JSON line per update from
 stdout. It sends commands back as JSON lines on stdin:
@@ -17,9 +17,11 @@ stdout. It sends commands back as JSON lines on stdin:
     게임 내 지시 (☰, opt-in - user 2026-11-29; consent = the edition agreed to, game.ORDER_EDITION):
     {"cmd": "order-plan", "item": "...", "consent": n, "seq": n}
                                                      the confirmation card's numbers (free reads) -> {"type": "order-plan"}
-    {"cmd": "order-run", ...} / {"cmd": "order-stop"}  carrying it out: the next step - refused for now
-    The snapshot carries, per item, what a right-click offers (items[].order), the running order
-    ("order", none yet) and "connector" = ok | off (exit 5) | null (not known yet).
+    {"cmd": "order-run", "item": "...", "crafts": n, "key": "...", "consent": n}
+                                                     craft it (orders.Order on a thread) -> {"type": "order"} events
+    {"cmd": "order-stop"}                            멈춤 (stop_action, free)
+    One order at a time. The snapshot carries the running one ("order") and, per item, what a
+    right-click offers (items[].order); "connector" = ok | off (exit 5) | null (not known yet).
 
 What can be known and what cannot (2026-11-26/27):
 - A delivery quest is "<품목> 만들기": hold N of the item, then report at the
@@ -57,7 +59,7 @@ if HERE not in sys.path:
 import catalog  # noqa: E402
 import game  # noqa: E402   free reads only - game.call refuses anything else
 import ledger  # noqa: E402   the materials arithmetic, shared with other tools
-import orders  # noqa: E402   게임 내 지시 (opt-in): what its cards show (free reads)
+import orders  # noqa: E402   게임 내 지시 (opt-in): crafting, through game.order only
 import paths  # noqa: E402
 import weekly_scrolls as ws  # noqa: E402
 from game import MMError, GameError, call, rows, ingredients, WING, PAID_COMMANDS  # noqa: E402
@@ -770,17 +772,18 @@ ORDER_CMDS = ("order-plan", "order-run", "order-stop")
 
 
 def order_cmd(cmd, key, recipes):
-    """order-plan (free reads, on a thread of its own - the overlay is not held up). Carrying an order
-    out (order-run / order-stop) comes in the next step: refused for now."""
+    """order-plan / order-run / order-stop. The game is worked on threads of their own - a craft blocks
+    for minutes - and their events go out as they come. Nothing acts without the consent edition:
+    game.order checks it again on every call."""
     kind = cmd.get("cmd")
     if kind == "order-stop":
+        o = ORDER["order"]
+        if o is not None:
+            threading.Thread(target=o.stop, daemon=True).start()
+        elif ORDER["busy"]:
+            ORDER["stop_asked"] = True         # still reading its plan: it does not start
         return
     item, consent = cmd.get("item"), cmd.get("consent")
-    if kind == "order-run":
-        why = "제작 실행은 아직 열리지 않았습니다 (확인 카드까지 시험 중)"
-        emit({"type": "order", "phase": "done", "item": item, "runs": 0, "of": 0, "ok": False, "stop": "refused",
-              "reason": why, "text": "제작 안 함 · %s" % why})
-        return
     refuse = None
     if consent != game.ORDER_EDITION:
         refuse = "게임 내 지시가 꺼져 있습니다 (☰)"
@@ -790,27 +793,58 @@ def order_cmd(cmd, key, recipes):
         refuse = "다른 제작이 진행 중입니다"
     elif not key:
         refuse = "접속 캐릭터를 확인하는 중입니다"
+    elif kind == "order-run" and cmd.get("key") != key:
+        refuse = "접속 캐릭터가 바뀌었습니다"
     if refuse:
-        emit({"type": "order-plan", "seq": cmd.get("seq"), "plan": {"ok": False, "item": item, "why": refuse}})
+        if kind == "order-plan":
+            emit({"type": "order-plan", "seq": cmd.get("seq"), "plan": {"ok": False, "item": item, "why": refuse}})
+        else:
+            emit({"type": "order", "phase": "done", "item": item, "runs": 0, "of": 0, "ok": False, "stop": "refused",
+                  "reason": refuse, "text": "제작 안 함 · %s" % refuse})
         return
 
     def fresh_plan():
         try:
             return orders.plan(item, key, ws.load(), recipes, read_quests, PER_WEEK)
         except MMError as exc:
-            return {"ok": False, "item": item, "why": "AI 커넥터 꺼짐" if exc.closed() else "게임에 닿지 않음 — %s" % exc}
+            return {"ok": False, "item": item, "why": "게임 설정에서 AI 커넥터를 켜 주세요" if exc.closed() else "게임과의 연결이 끊겼습니다"}
         except GameError as exc:
             return {"ok": False, "item": item, "why": "게임이 조회를 거절함 — %s" % exc}
 
     def plan_job():
         emit({"type": "order-plan", "seq": cmd.get("seq"), "plan": fresh_plan()})
 
-    threading.Thread(target=plan_job, daemon=True).start()
+    def run_job():
+        try:
+            p = fresh_plan()                   # what the card said may have changed since: read again
+            want = int(cmd.get("crafts") or 0)
+            if p.get("ok") and want > 0:
+                p["crafts"] = min(p["crafts"], want)
+            if ORDER.pop("stop_asked", False):
+                p = {"ok": False, "why": "멈춤을 누름"}
+            if not p.get("ok") or want <= 0:
+                why = p.get("why") or "제작할 것이 없음"
+                emit({"type": "order", "phase": "done", "item": item, "runs": 0, "of": 0, "ok": False,
+                      "stop": "refused", "reason": why, "text": "제작 안 함 · %s" % why})
+                return
+            o = orders.Order(p, consent, emit=emit, week=ws.load().get("week"))
+            ORDER["order"] = o
+            ORDER["last"] = o.run()
+        finally:
+            ORDER["order"] = None
+            ORDER["busy"] = False
+            COMMANDS.put({"cmd": "reread"})    # the bag, the stock and the wings now
+
+    if kind == "order-run":
+        ORDER["busy"] = True
+        ORDER.pop("stop_asked", None)
+        threading.Thread(target=run_job, daemon=True).start()
+    else:
+        threading.Thread(target=plan_job, daemon=True).start()
 
 
 def order_state():
-    """The running order for the snapshot (the row's badge, the ☰ line) - None when none (always, until
-    orders are carried out)."""
+    """The running order for the snapshot (the row's badge, the ☰ line) - None when none."""
     o = ORDER["order"]
     return dict(o.state) if o is not None else None
 

@@ -1,13 +1,14 @@
 # -*- coding: utf-8 -*-
-"""game.py - the widget's own client for MabinogiMobile_CLI. FREE READS ONLY.
+"""game.py - the widget's own client for MabinogiMobile_CLI. Free reads, and one narrow way to craft.
 
-The widget only ever looks: call() sends what is in FREE_READS and refuses
+By default the widget only looks: call() sends what is in FREE_READS and refuses
 anything else - above all the three paid commands (execute_gathering /
 execute_altering / execute_crafting, 정령의 날개 5 each).
 
-게임 내 지시 (user 2026-11-29, opt-in) is being built: so far its cards read the
-game for free (orders.plan); nothing acts yet. ORDER_EDITION is its consent
-card's edition.
+게임 내 지시 (user 2026-11-29, opt-in): order() is the one way to act. It opens only
+for ORDER_COMMANDS - crafting and its stop - and only with the consent the overlay
+asked for (☰ 게임 내 지시: its card's edition = ORDER_EDITION). Gathering and altering
+are refused there too, always. orders.py is its only caller.
 
 This is a deliberate copy of the few pieces it needs from the workspace's
 tools/mmlib.py, so the program runs on its own.
@@ -34,8 +35,9 @@ FREE_READS = frozenset({
     "get_craftable_items",
 })
 PAID_COMMANDS = {"execute_gathering", "execute_altering", "execute_crafting"}   # only to read run logs
-# 게임 내 지시: the consent card's edition - order-ui.js ORDER_EDITION is the same number (a test compares
-# them). A new kind of order raises both, and everyone is asked again.
+# 게임 내 지시: what order() may send, and the consent edition it needs - main.js ORDER_EDITION is the same
+# number (a test compares them). A new kind of order raises both, and everyone is asked again.
+ORDER_COMMANDS = frozenset({"execute_crafting", "stop_action"})
 ORDER_EDITION = 1
 WING = "정령의 날개"
 
@@ -104,8 +106,20 @@ def call(command, body=None, log=False):
     return data
 
 
+def order(command, body=None, consent=None):
+    """게임 내 지시: crafting or its stop, only with the agreed consent edition. -> the body as it
+    came, refusals included (invalid_count, blocked, overweight ... - orders.py branches on them)."""
+    if command not in ORDER_COMMANDS:
+        raise PermissionError("위젯이 지시하는 명령은 제작·멈춤뿐입니다: %s" % command)
+    if type(consent) is not int or consent != ORDER_EDITION:      # (True == 1 in Python: the edition, a number)
+        raise PermissionError("게임 내 지시에 동의하지 않았습니다 (☰ 게임 내 지시)")
+    # (no last-response.json: the overlay's reads run meanwhile and that file may be one of theirs)
+    data = _run(command, body, last=False)
+    return data if isinstance(data, dict) else {"result": data}
+
+
 def _run(command, body, last=True):
-    """Send one command -> its parsed body as it came, a refusal included.
+    """Send one command (call / order decide which) -> its parsed body as it came, a refusal included.
     MMError when the CLI could not deliver it. Exit 3 (canceled: another command replaced the action)
     is a body, not a failure to deliver. last: an empty stdout is read from the CLI's last-response.json."""
     argv = [exe(), command]

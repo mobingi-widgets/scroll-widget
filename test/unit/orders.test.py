@@ -1,12 +1,15 @@
-"""게임 내 지시 (user 2026-11-29, opt-in), the cards' part - no game anywhere, nothing written to the
-user's data, and nothing that acts:
-- game.py: call() stays free reads only, there is no way to act yet; the consent edition is
-  order-ui.js's; through a fake CLI (a .cmd and a script in a temp folder): exit 5 = the connector
-  closed, exit 3 = canceled, a paid command is never sent
+"""게임 내 지시 (user 2026-11-29, opt-in) - no game anywhere, nothing written to the user's data:
+- game.py: call() stays free reads only; order() only crafting / stop_action, only with the consent
+  edition (and that edition is order-ui.js's); through a fake CLI (a .cmd and a script in a temp
+  folder): Korean bodies arrive whole, exit 5 = the connector closed, exit 3 = canceled, a refused
+  command is never sent
 - orders.row_offer / plan: what is left to make (tracker, stock, this week's crafts), what the
   materials allow, the reasons it is greyed, the shared-material warning, the bag, the character
+- orders.Order on a stand-in game: one call; the facility's ceiling (invalid_count + maxCount);
+  overweight counted by the materials; blocked (the AI-run check waits for the user; a craft that went
+  on meanwhile is counted, the rest asked for without overshooting; billed and nothing moved: stop);
+  stopped_by_user; 멈춤 (stop_action); a full bag; the connector closing; wings measured; the tally
 - the weekly tally (scrolls_crafted.json, shared with scrolls --craft); feed.py's order commands
-  (the plan; carrying one out is refused for now)
 """
 import json
 import os
@@ -51,7 +54,11 @@ def raises(fn, exc):
 # ------------------------------------------------------------------ game.py: the guard
 check("call(): a paid command is refused", raises(lambda: game.call("execute_crafting", {}), PermissionError))
 check("call(): stop_action is not a read either", raises(lambda: game.call("stop_action"), PermissionError))
-check("no way to act yet (game.order comes with carrying orders out)", not hasattr(game, "order"))
+for bad in (None, 0, 2, "1", True):
+    check(f"order(): no consent edition {bad!r} -> refused",
+          raises(lambda b=bad: game.order("execute_crafting", {"displayName": "x", "craftCount": 1}, consent=b), PermissionError))
+for cmd in ("execute_gathering", "execute_altering", "complete_altering_work", "write_chat"):
+    check(f"order(): {cmd} refused even with consent", raises(lambda c=cmd: game.order(c, None, consent=game.ORDER_EDITION), PermissionError))
 src = open(os.path.join(W, "src", "order-ui.js"), encoding="utf-8").read()
 js_ed = int(src.split("const ORDER_EDITION = ")[1].split(";")[0])
 check("ORDER_EDITION: order-ui.js and game.py agree", js_ed == game.ORDER_EDITION, f"{js_ed} / {game.ORDER_EDITION}")
@@ -86,20 +93,32 @@ def sent():
         return []
 
 
-r = game.call("get_craftable_items", "론 엣지소드S")
-check("fake CLI: a free read goes, its Korean body whole", r.get("echo") == "get_craftable_items" and r.get("body") == "론 엣지소드S",
-      json.dumps(r, ensure_ascii=False))
+body = {"displayName": "론 엣지소드S", "craftCount": 2}
+r = game.order("execute_crafting", body, consent=game.ORDER_EDITION)
+check("fake CLI: order() sends execute_crafting, the Korean name whole", r.get("echo") == "execute_crafting"
+      and json.loads(r.get("body") or "{}") == body, json.dumps(r, ensure_ascii=False))
+r = game.order("stop_action", None, consent=game.ORDER_EDITION)
+check("fake CLI: stop_action, no body", r.get("echo") == "stop_action" and r.get("body") == "")
+r = game.call("get_items")
+check("fake CLI: a free read still goes", r.get("echo") == "get_items")
 before = len(sent())
-raises(lambda: game.call("execute_crafting", {"displayName": "x", "craftCount": 1}), PermissionError)
-check("a paid command is never sent", len(sent()) == before)
+raises(lambda: game.order("execute_gathering", {"displayName": "x"}, consent=game.ORDER_EDITION), PermissionError)
+raises(lambda: game.order("execute_crafting", body, consent=None), PermissionError)
+check("a refused order is never sent", len(sent()) == before)
 os.environ["FAKE_EXIT"] = "5"
 try:
     game.call("get_my_info")
     check("exit 5: MMError, closed()", False)
 except game.MMError as exc:
     check("exit 5: MMError, closed() - the connector is closed", exc.closed() and exc.code == 5)
+try:
+    game.order("execute_crafting", body, consent=game.ORDER_EDITION)
+    check("exit 5 on an order: MMError closed()", False)
+except game.MMError as exc:
+    check("exit 5 on an order: MMError closed()", exc.closed())
 os.environ["FAKE_EXIT"] = "3"
-check("exit 3 on a read: refused (canceled), not a failure to deliver", raises(lambda: game.call("get_items"), game.GameError))
+r = game.order("execute_crafting", body, consent=game.ORDER_EDITION)
+check("exit 3: a canceled body, not a failure to deliver", r.get("error") == "canceled")
 os.environ["FAKE_EXIT"] = "2"
 check("exit 2: MMError, not closed", raises(lambda: game.call("get_items"), game.MMError))
 os.environ.pop("FAKE_EXIT")
@@ -230,15 +249,118 @@ check("plan: not enough wings -> not ok", not p["ok"] and "날개" in p["why"])
 p = orders.plan("없는 품목", KEY, record(), REC, rq, 3, read=Fake().read)
 check("plan: no crafting recipe -> not ok", not p["ok"] and "레시피" in p["why"])
 
-# ------------------------------------------------------------------ the weekly tally file
+# ------------------------------------------------------------------ Order.run on the stand-in
+events = []
 DATA = os.environ["MOBINGI_WIDGET_DATA"]
 ws.save(record(), "test")
-check("tally: nothing crafted yet", ws.crafted(ws.crafted_load("2026-11-26"), KEY, "론 엣지소드S") == 0)
-check("tally: crafted_add adds up, per week", ws.crafted_add("2026-11-26", KEY, "론 엣지소드S", 6, "시험") == 6 and ws.crafted_add("2026-11-26", KEY, "론 엣지소드S", 2, "시험") == 8)
+
+
+def run(f, item="론 엣지소드S", crafts=6, setup=None, plan_over=None):
+    events.clear()
+    p = orders.plan(item, KEY, record(), REC, rq, 3, read=f.read)
+    p.update(plan_over or {})
+    p["crafts"] = crafts
+    o = orders.Order(p, game.ORDER_EDITION, events.append, read=f.read, act=f.act, wait=lambda s: False, week="2026-11-26")
+    if setup:
+        setup(o)
+    return o.run(), o
+
+
+def crafted(item="론 엣지소드S"):
+    return ws.crafted(ws.crafted_load("2026-11-26"), KEY, item)
+
+
+f = Fake()
+d, _ = run(f)
+check("run: one call for 6 crafts, 6 made (n 이상), 5 wings measured", d["ok"] and d["runs"] == 6 and f.count("execute_crafting") == 1
+      and d["spent"] == 5 and d["floor"] and d["made"] == 6, json.dumps(d, ensure_ascii=False))
+check("run: events start -> progress -> done", [e["phase"] for e in events] == ["start", "progress", "done"])
+check("run: the gear goes into this week's tally (6)", crafted() == 6, crafted())
+
+f = Fake()
+f.script = [lambda f, b: {"error": "invalid_count", "maxCount": 4}]
+d, _ = run(f)
+sizes = [b["craftCount"] for c, b in f.calls if c == "execute_crafting"]
+check("run: the facility takes 4 -> 6 asked, then 4 + 2", sizes == [6, 4, 2] and d["runs"] == 6 and d["spent"] == 10, str(sizes))
+check("run: the tally adds up (6 + 6)", crafted() == 12, crafted())
+
+f = Fake()
+f.script = [lambda f, b: (f.use("론 엣지소드S", 3), setattr(f, "wings", f.wings - 5), {"error": "overweight"})[-1]]
+d, _ = run(f)
+check("run: overweight after 3 -> counted 3 by the materials, stops", d["runs"] == 3 and d["stop"] == "overweight" and not d["ok"]
+      and f.count("execute_crafting") == 1 and "가방 무게 초과" in d["text"], d["text"])
+
+f = Fake()
+f.script = [lambda f, b: {"error": "blocked", "kind": "continuous_run_limit"}, lambda f, b: {"error": "blocked", "kind": "continuous_run_limit"}]
+d, _ = run(f)
+waits = [e for e in events if e["phase"] == "wait"]
+check("run: the AI-run check -> waits (its line), tried again, then crafted", d["ok"] and d["runs"] == 6 and len(waits) == 2
+      and all(w["wait"] == "popup" and "확인 창" in w["text"] for w in waits) and d["spent"] == 5)
+
+f = Fake()
+f.script = [lambda f, b: (f.use("론 엣지소드S", 2), {"error": "blocked", "kind": "unknown_modal"})[-1]]
+d, _ = run(f)
+sizes = [b["craftCount"] for c, b in f.calls if c == "execute_crafting"]
+check("run: blocked after 2 went on -> asked for the other 4, not 6 again", sizes == [6, 4] and d["runs"] == 6, str(sizes))
+
+f = Fake()
+f.script = [lambda f, b: (f.use("론 엣지소드S", 6), {"error": "blocked", "kind": "unknown_modal"})[-1]]
+d, _ = run(f)
+check("run: blocked, but the game finished all 6 -> done, no second call", d["ok"] and f.count("execute_crafting") == 1)
+
+f = Fake()
+f.script = [lambda f, b: (setattr(f, "wings", f.wings - 5), {"error": "blocked", "kind": "unknown_modal"})[-1]]
+d, _ = run(f)
+check("run: blocked, billed, nothing moved -> no retry", d["stop"] == "blocked_billed" and f.count("execute_crafting") == 1)
+
+f = Fake()
+f.script = [lambda f, b: {"result": "stopped_by_user"}]
+d, _ = run(f)
+check("run: stopped_by_user -> stops, 0", d["stop"] == "stopped_by_user" and d["runs"] == 0 and "게임에서 멈춤" in d["text"])
+
+f = Fake()
+holder = {}
+f.script = [lambda f, b: (f.use("론 엣지소드S", 1), holder["o"].stop(), {"error": "canceled"})[-1]]
+d, o = run(f, setup=lambda o: holder.setdefault("o", o))
+check("run: 멈춤 during a call -> stop_action sent, stops at 1 as 멈춤을 누름", f.count("stop_action") == 1 and d["runs"] == 1
+      and d["stop"] == "stopped" and "멈춤을 누름" in d["text"], d["text"])
+
+f = Fake(bag=(1031, 1030))
+d, _ = run(f)
+check("run: a full bag -> no craft call at all", f.count("execute_crafting") == 0 and d["stop"] == "bag_full")
+
+
+def closes(f, b):
+    f.use("론 엣지소드S", 2)
+    raise game.MMError("execute_crafting -> exit 5", 5)
+
+
+before = crafted()
+f = Fake()
+f.script = [closes]
+real_read = f.read
+d, _ = run(f)
+check("run: the connector closes -> stops quietly (게임 설정에서 AI 커넥터를 켜 주세요)", d["stop"] == "connector" and "AI 커넥터를 켜 주세요" in d["text"])
+check("run: ...with what the materials said last (nothing read after: 0 counted)", d["runs"] == 0 and crafted() == before)
+
+f = Fake(job="장궁병")
+f.script = [lambda f, b: (f.use("론 엣지소드S", 2), setattr(f, "job", "수도사"), setattr(f, "wings", f.wings - 5),
+                          {"error": "blocked", "kind": "unknown_modal"})[-1]]
+d, _ = run(f)
+check("run: the character changed meanwhile -> stops before the next call", d["stop"] == "char" and f.count("execute_crafting") == 1 and d["runs"] == 2)
+
+f = Fake()
+f.script = [lambda f, b: (f.use("마법 유탄 부품", b["craftCount"], extra=2), setattr(f, "wings", f.wings - 5), {"result": "completed", "craftCount": b["craftCount"]})[-1]]
+before = crafted("마법 유탄 부품")
+d, _ = run(f, item="마법 유탄 부품", crafts=4)
+check("run: a consumable -> made = what the stock gained (20 + 2 great success), no tally", d["made"] == 22 and not d["floor"]
+      and crafted("마법 유탄 부품") == before, json.dumps(d, ensure_ascii=False))
+
+# ------------------------------------------------------------------ the weekly tally file
 check("tally: another week reads as empty", ws.crafted(ws.crafted_load("2026-12-03"), KEY, "론 엣지소드S") == 0)
 raw = json.load(open(ws.CRAFTED_PATH, encoding="utf-8"))
 check("tally: scrolls --craft's format ({week, chars: {key: {item: n}}}) + who wrote it",
-      raw["week"] == "2026-11-26" and isinstance(raw["chars"][KEY]["론 엣지소드S"], int) and raw.get("updated_by") == "시험")
+      raw["week"] == "2026-11-26" and isinstance(raw["chars"][KEY]["론 엣지소드S"], int) and raw.get("updated_by") == "위젯 주문")
 check("tally: in the data folder", os.path.dirname(ws.CRAFTED_PATH) == DATA)
 
 # ------------------------------------------------------------------ feed.py: build + the order commands
@@ -251,7 +373,8 @@ out = []
 feed.emit = out.append
 os.remove(ws.CRAFTED_PATH)         # the runs above made this week's 론 엣지소드S: start the feed's part from none
 f = Fake()
-game.call = f.read                 # orders resolves game.call when it reads: the stand-in
+game.call = f.read                 # orders resolves game.call / game.order when it runs: the stand-in
+game.order = f.act
 feed.read_quests = lambda: {}
 
 
@@ -273,8 +396,27 @@ e = wait_for(lambda e: e.get("type") == "order-plan" and e.get("seq") == 8)
 check("feed: without the consent edition -> refused, nothing read or sent", e and not e["plan"]["ok"] and "꺼져" in e["plan"]["why"])
 out.clear()
 feed.order_cmd({"cmd": "order-run", "item": "론 엣지소드S", "crafts": 3, "key": KEY, "consent": game.ORDER_EDITION}, KEY, REC)
+e = wait_for(lambda e: e.get("type") == "order" and e.get("phase") == "done")
+check("feed: order-run -> crafts what the card said (3, not 6)", e and e["runs"] == 3 and [b["craftCount"] for c, b in f.calls if c == "execute_crafting"] == [3])
+time.sleep(0.1)
+check("feed: ...then the overlay reads again (reread)", any(c.get("cmd") == "reread" for c in list(feed.COMMANDS.queue)))
+out.clear()
+feed.order_cmd({"cmd": "order-run", "item": "론 엣지소드S", "crafts": 3, "key": "999|다른", "consent": game.ORDER_EDITION}, KEY, REC)
 e = wait_for(lambda e: e.get("type") == "order")
-check("feed: order-run -> refused for now, nothing sent", e and e["stop"] == "refused" and not f.calls and feed.order_state() is None)
+check("feed: an order for another character -> refused", e and e["stop"] == "refused" and not feed.ORDER["busy"])
+gate = threading.Event()
+f.script = [lambda f, b: (gate.wait(5), f.craft(b["displayName"], 1))[-1]]
+out.clear()
+feed.order_cmd({"cmd": "order-run", "item": "론 엣지소드S", "crafts": 2, "key": KEY, "consent": game.ORDER_EDITION}, KEY, REC)
+wait_for(lambda e: e.get("phase") == "start")
+feed.order_cmd({"cmd": "order-plan", "item": "크레센트 엣지소드", "consent": game.ORDER_EDITION, "seq": 9}, KEY, REC)
+e = wait_for(lambda e: e.get("type") == "order-plan" and e.get("seq") == 9)
+check("feed: one order at a time", e and "다른 제작" in e["plan"]["why"] and feed.order_state()["item"] == "론 엣지소드S")
+feed.order_cmd({"cmd": "order-stop"}, KEY, REC)
+time.sleep(0.2)
+gate.set()
+e = wait_for(lambda e: e.get("type") == "order" and e.get("phase") == "done")
+check("feed: order-stop -> stop_action, the order ends", e and f.count("stop_action") == 1 and e["stop"] == "stopped" and feed.order_state() is None)
 
 print(f"{n} checks")
 print("ALL OK" if ok else "SOME FAILED")

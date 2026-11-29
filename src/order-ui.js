@@ -18,9 +18,6 @@ const cardwin = require('./shared/cardwin');
 const { clearOf } = require('./shared/dock');
 
 const ORDER_EDITION = 1;          // game.py ORDER_EDITION is the same number (a test compares them)
-// Built in steps (user 2026-11-29: small working steps on main, tried at once in the source copy): so far the
-// cards read the game and show the order; 확인 does not run it yet (the next step opens that).
-const CAN_RUN = false;
 const W = 400;                    // the card's width (CSS px)
 const fmt = (n) => (n == null ? '?' : Number(n).toLocaleString('ko-KR'));
 
@@ -35,8 +32,8 @@ function rowMenu(s) {
   const items = [{ type: 'title', label: i.item }];
   const running = s.order && s.order.phase !== 'done' ? s.order : null;
   let why = null;
-  if (s.connector === 'off') why = 'AI 커넥터 꺼짐 — 게임 설정의 "MM AI 에이전트 활성화"가 꺼져 있음';
-  else if (s.status && s.status !== 'ok') why = '게임에 닿지 않음 — 다시 연결되면';
+  if (s.connector === 'off') why = 'AI 커넥터 꺼짐 — 게임 설정에서 AI 커넥터를 켜 주세요';
+  else if (s.status && s.status !== 'ok') why = '게임과의 연결이 끊겼습니다 — 다시 연결되면';
   else if (running && running.item !== i.item) why = `다른 제작이 진행 중 — ${running.item}`;
   else if (running) why = '이 품목을 제작하는 중';
   else if (o.why) why = o.why;
@@ -129,7 +126,7 @@ function create(o) {
     if (m.kind === 'consent') {
       o.saveCfg({ orders: { edition: ORDER_EDITION, at: new Date().toISOString() } });
       o.notify({ text: '게임 내 지시 켬 · 품목 우클릭 → 제작', level: 'info', by: '제작 지시' });
-    } else if (CAN_RUN && m.kind === 'confirm' && m.plan && m.plan.ok && on()) {
+    } else if (m.kind === 'confirm' && m.plan && m.plan.ok && on()) {
       o.toFeed({ cmd: 'order-run', item: m.plan.item, crafts: m.plan.crafts, key: m.plan.key, consent: ORDER_EDITION });
       running = { type: 'order', phase: 'start', item: m.plan.item, runs: 0, of: m.plan.crafts, text: '시작하는 중' };
       o.toPage(running);
@@ -181,7 +178,7 @@ function create(o) {
     }
     if (obj.type === 'order-plan') {
       if (obj.seq !== seq || !model || model.kind !== 'confirm') return;     // closed meanwhile, or an older ask
-      openCard({ kind: 'confirm', plan: obj.plan, item: obj.plan.item, preview: !CAN_RUN });
+      openCard({ kind: 'confirm', plan: obj.plan, item: obj.plan.item });
       return;
     }
     if (obj.type === 'order') {

@@ -2,7 +2,7 @@
 <html lang="ko">
 <head>
 <meta charset="utf-8">
-<meta name="notice-version" content="2">
+<meta name="notice-version" content="3">
 <meta name="notice-marked-from" content="2">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'">
 <title>주간 납품 위젯 — 이용 안내</title>
@@ -22,9 +22,11 @@
 
   <h2>하는 일</h2>
   <ul>
-    <li>게임 설정의 <b>"MM AI 에이전트"</b> 기능(이 PC의 <code>MabinogiMobile_CLI.exe</code>)으로 <b>조회만</b> 합니다:
+    <li data-since="3">게임 설정의 <b>"MM AI 에이전트"</b> 기능(이 PC의 <code>MabinogiMobile_CLI.exe</code>)으로 기본은 <b>조회만</b> 합니다:
       내 정보, 퀘스트, 아이템·재화, 개조 진행, 제작·개조 레시피. 30~60초 간격, 분당 약 8회입니다.</li>
-    <li>정령의 날개를 쓰는 명령(채집·제작·개조 실행)은 프로그램 코드에서 <b>거부</b>합니다. 게임 안의 행동을 대신하지 않습니다.</li>
+    <li data-since="3">정령의 날개를 쓰는 명령은 프로그램 코드에서 <b>거부</b>합니다. 예외는 하나 — ☰ → <b>게임 내 지시</b>를 켜고 동의한 경우에만,
+      품목 행을 우클릭해 확인 카드에서 <b>확인</b>을 누른 <b>제작</b>을 실행합니다(제작 호출마다 정령의 날개 5, 캐릭터가 제작 시설로 이동).
+      처음엔 꺼져 있습니다. 채집·개조는 언제나 거부합니다.</li>
     <li>그 결과로 이번 주 게시판 납품 진행·재료·생활 스킬·정령의 날개 증감을 게임 창 위에 보여 줍니다.</li>
   </ul>
 
@@ -43,9 +45,10 @@
         <li>캐릭터별 이번 주 기록(스크롤 구매·사용·보고), 보유 재료 요약, 생활 스킬 경험치, 정령의 날개 일별 증감</li>
         <li>캐릭터는 가방 최대 무게와 직업으로 구분합니다. 이름은 직접 붙인 것만 남습니다.</li>
         <li>같은 폴더에 다른 도구의 실행 기록(<code>*.jsonl</code>)이 있으면 읽기만 합니다.</li>
+        <li data-since="3">게임 내 지시로 제작한 수(이번 주, 캐릭터별 — 장비는 아이템 조회에 보이지 않아 따로 셉니다)</li>
       </ul>
     </li>
-    <li>화면 설정(위치·투명도·알림·이 안내에 동의한 시각) — <code>%APPDATA%\mobingi-scroll-widget\</code>,
+    <li data-since="3">화면 설정(위치·투명도·알림·이 안내와 게임 내 지시에 동의한 시각) — <code>%APPDATA%\mobingi-scroll-widget\</code>,
       다른 오버레이와 겹치지 않게 하는 창 위치 — <code>%APPDATA%\mabimo-overlays\</code></li>
     <li data-since="2">☰ → <b>부팅 시 자동 실행</b>을 켰을 때만 현재 사용자의 Windows 시작 항목 하나 — <code>HKCU\Software\Microsoft\Windows\CurrentVersion\Run</code>의 <code>mobingi-scroll-widget</code>. 처음엔 꺼져 있습니다.</li>
   </ul>
@@ -69,7 +72,7 @@
   </ul>
 </main>
 <footer>
-  <span class="ver">이용 안내 2판 · 2026-11-28</span>
+  <span class="ver">이용 안내 3판 · 2026-11-29</span>
   <span id="buttons"></span>
 </footer>
 <script src="notice.js"></script>

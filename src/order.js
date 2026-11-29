@@ -79,10 +79,6 @@ function draw() {
   warn.appendChild(li('캐릭터가 제작 시설로 이동합니다. 집 안이면 집을 나가고, 채집하던 자리는 잃습니다.'));
   warn.appendChild(li('시설이 한 번에 다 받지 못하면 나눠 호출합니다 — 호출마다 날개 5.'));
   yes.textContent = `제작 ${p.crafts}회`;
-  if (m.preview) {                         // (built in steps: this one shows the order, the next runs it)
-    warn.appendChild(li(['아직 ', ['b', '실행하지 않습니다'], ' — 확인 카드까지 시험 중입니다.'], 'caution'));
-    yes.disabled = true;
-  }
 }
 
 function drawFacts(p) {

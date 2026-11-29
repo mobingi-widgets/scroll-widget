@@ -44,7 +44,7 @@ app.whenReady().then(async () => {
     craft = lib.rowMenu({ on: true, item: ROW, connector: 'off', status: 'offline' }).find((x) => x.id === 'order-craft');
     t.check('row menu: the AI connector closed -> greyed, "AI 커넥터 꺼짐"', craft.disabled && /AI 커넥터 꺼짐/.test(craft.tip), craft.tip);
     craft = lib.rowMenu({ on: true, item: ROW, connector: 'ok', status: 'offline' }).find((x) => x.id === 'order-craft');
-    t.check('row menu: the game not reachable -> greyed', craft.disabled && /닿지 않음/.test(craft.tip));
+    t.check('row menu: the game not reachable -> greyed', craft.disabled && /연결이 끊겼습니다/.test(craft.tip));
     craft = lib.rowMenu({ on: true, item: { ...ROW, order: { ...OFFER, why: '이번 주 보고 끝' } }, connector: 'ok', status: 'ok' }).find((x) => x.id === 'order-craft');
     t.check('row menu: the row\'s own reason -> greyed with it', craft.disabled && craft.tip === '이번 주 보고 끝');
     const other = { item: '크레센트 엣지소드', phase: 'progress', runs: 1, of: 6 };

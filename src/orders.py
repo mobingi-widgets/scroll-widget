@@ -2,31 +2,64 @@
 """orders.py - 게임 내 지시: craft one delivery item up to its quest count (user 2026-11-29, opt-in).
 
 Only with ☰ 게임 내 지시 on (its consent card, game.ORDER_EDITION) and only after the order's
-own confirmation card. This part is what the cards show, read for free: what a row offers
-(row_offer - no game calls) and the confirmation card's numbers (plan). Carrying an order out
-comes next.
+own confirmation card. One order at a time: feed.py runs it on a thread of its own and passes
+its events on to the overlay. Only crafting: game.order() refuses everything else.
 
-What the numbers rest on (measured in the game 2026-11-20..29):
+What the game does (measured 2026-11-20..29), and what this does about it:
 - craftCount is the number of crafts; products = crafts x ProducedPerCraft - a floor (a great
   success adds more).
-- get_items cannot see equipment: a character's gear this week is what was crafted
-  (weekly_scrolls.crafted_load, shared with scrolls --craft) less what was reported - unless the
-  quest shows on the tracker, whose count wins.
-- A shared product (catalog "shared") is wanted for every character's remaining quests: the main
-  crafts those for all (ledger.demand counts them the same way).
+- A facility takes so many crafts per call. More is refused as invalid_count with maxCount,
+  before anything starts and free: the order goes on in calls of that size.
+- not_enough_ingredient is refused before starting, free.
+- get_items cannot see equipment: what was made is counted from the materials used,
+  (before - after) // Required - so a gear count is "n 이상" (great-success extras are not seen).
+- A craft that tips the bag over finishes and then answers overweight, billed: counted by the
+  materials like any other. A bag already full is looked at (get_inventory) before every call,
+  and that call is not made.
+- blocked is not a cancel - the game may go on crafting. Counted by the materials; the rest is
+  asked for again after a wait (a retry refused at once is free). kind=continuous_run_limit is
+  the game's hourly "AI 연속 실행" check: it waits for the user's own click, never worked around -
+  the overlay asks for it, and the call is tried every 10 s. kind=loading (leaving a house): soon.
+  A blocked call that was billed and moved no material is not retried.
+- result stopped_by_user: the user ended it in the game. canceled: another command replaced it.
+- Wings are measured before and after: calls x 5 is not always the bill.
+- The connector closed (exit 5: off in the game's settings - it turns itself off after a week unused -
+  or no game): the order stops
+  quietly, with what the materials said last.
 
-Reads go through `read` (game.call - free reads), passed in so a test can stand in for the game.
+Reads go through `read` (game.call - free reads) and the order through `act` (game.order), both
+passed in so a test can stand in for the game.
 """
 from __future__ import annotations
 
 import math
+import threading
+import time
 
 import catalog
 import game
 import weekly_scrolls as ws
-from game import WING, rows
+from game import MMError, WING, rows
 
 COST = 5                      # 정령의 날개 per execute_crafting call (the game's price)
+POPUP_RETRY = 10              # s between tries while the game's AI-run check is up
+LOADING_RETRY = 3             # s while leaving a house
+BLOCKED_RETRY = 10            # s while something else blocks
+BLOCKED_GIVE_UP = 3600        # blocked this long without a craft: stop
+MAX_TRIES = 2000              # calls of any kind (refusals included) - a guard, not a plan
+POPUP = "continuous_run_limit"
+LOADING = "loading"
+
+STOP_TEXT = {
+    None: "", "stopped": "멈춤을 누름", "stopped_by_user": "게임에서 멈춤", "canceled": "다른 명령이 대신함",
+    "bag_full": "가방이 가득 참", "overweight": "가방 무게 초과", "not_enough_ingredient": "재료 부족",
+    "not_enough_currency": "정령의 날개 부족", "cost_payment_failed": "날개 결제 실패", "connector": "게임 설정에서 AI 커넥터를 켜 주세요",
+    "error": "게임과의 연결이 끊겼습니다",
+    "blocked_billed": "막힌 호출에 날개가 나가 더 시도하지 않음", "blocked_long": "한 시간째 막힘",
+    "char": "캐릭터가 바뀜", "tries": "시도 횟수 상한", "not_in_field": "필드가 아님", "facility_not_found": "제작 시설을 못 찾음",
+    "no_progress": "제작이 진행되지 않음",
+}
+
 
 # ------------------------------------------------------------------ what is left to make
 
@@ -138,6 +171,16 @@ def crafting_entry(read, item):
     return next((e for e in rows(read("get_craftable_items", item)) if e.get("DisplayName") == item), None)
 
 
+def runs_by_materials(start, now, ings):
+    """Crafts the materials used account for: the largest (before - after) // per craft - every
+    material says the same unless something else took some, and a count too high only stops early."""
+    best = 0
+    for n, q in ings:
+        if q:
+            best = max(best, (start.get(n, 0) - now.get(n, 0)) // q)
+    return max(best, 0)
+
+
 # -------------------------------------------------------------------------- plan
 
 def plan(item, key, record, recipes, read_quests, per_week, read=None):
@@ -217,3 +260,158 @@ def shared_warnings(record, key, item, ings, crafts, recipes, quests, stock, tal
                 name, format(after, ","), format(total, ","),
                 others[0] + (" 외 %d" % (len(others) - 1) if len(others) > 1 else "")))
     return lines
+
+
+# --------------------------------------------------------------------------- run
+
+class Order:
+    """One order being carried out. run() blocks (feed.py gives it a thread); stop() may come from
+    another thread. emit(event) gets {"type": "order", "phase": start | progress | wait | done, ...}."""
+
+    def __init__(self, p, consent, emit, read=None, act=None, wait=None, week=None, by="위젯 주문"):
+        self.p, self.consent, self.emit = p, consent, emit
+        self.read, self.act = read or game.call, act or game.order
+        self.stopping = threading.Event()
+        self.wait = wait or self.stopping.wait          # -> True when stopped meanwhile
+        self.week, self.by = week, by
+        self.state = {"item": p["item"], "phase": "start", "runs": 0, "of": p["crafts"], "text": ""}
+
+    def stop(self):
+        """멈춤: the run stops at the next step; stop_action (free) goes to the game now."""
+        self.stopping.set()
+        try:
+            return self.act("stop_action", None, consent=self.consent)
+        except (MMError, PermissionError) as exc:
+            return {"error": "unsent", "message": str(exc)}
+
+    def _say(self, phase, **kw):
+        self.state.update(phase=phase, **kw)
+        ev = {"type": "order", **self.state}
+        self.emit(ev)
+        return ev
+
+    def run(self):
+        p = self.p
+        item, target, per = p["item"], p["crafts"], max(p.get("per") or 1, 1)
+        ings = [(n, q) for n, q in p["ingredients"] if q]
+        names = {n for n, _ in ings} | {item}
+        visible = bool(p.get("visible"))
+        key = p["key"]
+        runs = said = recorded = tries = 0
+        batch = target
+        blocked_since = None
+        stop = None
+        start = now = {}
+        opening = None
+        self._say("start", text="%s 제작 %d회" % (item, target))
+        try:
+            opening = wings(self.read)
+            start = now = held(self.read, names)
+            while runs < target:
+                if self.stopping.is_set():
+                    stop = "stopped"
+                    break
+                if tries >= MAX_TRIES:
+                    stop = "tries"
+                    break
+                fp = ws.fingerprint(self.read("get_my_info"))      # None while loading (leaving a house): go on
+                if fp and ws.match(ws.load(), fp) != key:
+                    stop = "char"
+                    break
+                cur, cap = bag(self.read)
+                if cap and cur >= cap:
+                    stop = "bag_full"
+                    break
+                this = min(batch, target - runs)
+                before_w = wings(self.read)
+                tries += 1
+                body = self.act("execute_crafting", {"displayName": item, "craftCount": this}, consent=self.consent)
+                err, kind = body.get("error"), body.get("kind")
+                if err == "invalid_count" and (body.get("maxCount") or this) < this:
+                    batch = max(int(body["maxCount"]), 1)      # a free refusal that names the ceiling
+                    continue
+                if err == "not_enough_ingredient":
+                    stop = err                                 # refused before starting, free
+                    break
+                before = runs
+                now = held(self.read, names)
+                if not err and body.get("result") != "stopped_by_user":
+                    said += body.get("craftCount") or this
+                runs = max(runs, runs_by_materials(start, now, ings), min(said, target))
+                recorded = self._record(visible, key, item, runs, per, recorded)
+                if runs != before:
+                    blocked_since = None
+                    self._say("progress", runs=runs, text="%s %d/%d회" % (item, runs, target))
+                if self.stopping.is_set():
+                    stop = "stopped"                           # our 멈춤 - whatever the answer calls it
+                    break
+                if body.get("result") == "stopped_by_user":
+                    stop = "stopped_by_user"
+                    break
+                if err == "blocked":
+                    stop = self._blocked(kind, before_w, runs != before, blocked_since)
+                    if stop:
+                        break
+                    blocked_since = blocked_since or time.time()
+                    continue
+                if err:
+                    stop = err
+                    break
+                if runs == before:
+                    stop = "no_progress"                       # a "completed" that moved nothing: do not loop on it
+                    break
+        except MMError as exc:
+            stop = "connector" if exc.closed() else "error"
+            self.state["error"] = str(exc)[:160]
+        made, spent = runs * per, None
+        try:
+            if stop != "connector":
+                end = held(self.read, names)
+                runs = max(runs, runs_by_materials(start, end, ings))
+                recorded = self._record(visible, key, item, runs, per, recorded)
+                # a consumable: what the stock gained (great-success extras included); gear: crafts x per
+                made = (end.get(item, 0) - start.get(item, 0)) if visible else runs * per
+                if opening is not None:
+                    w = wings(self.read)
+                    spent = (opening - w) if w is not None else None
+        except MMError as exc:
+            if exc.closed():
+                stop = stop or "connector"
+        reason = STOP_TEXT.get(stop, stop or "")
+        text = "%s %s개%s (%d회)" % (item, format(made, ","), "" if visible else " 이상", runs)
+        if spent is not None:
+            text += " · %s %s" % (WING, format(spent, ","))
+        if runs < target:
+            text = "제작 멈춤 · " + text + " / %d회%s" % (target, (" · " + reason) if reason else "")
+        else:                          # (done, though the last answer may say more: overweight on the last craft)
+            text = "제작 완료 · " + text + ((" · " + reason) if reason and stop != "stopped" else "")
+        return self._say("done", runs=runs, made=made, floor=not visible, spent=spent, stop=stop,
+                         ok=runs >= target, reason=reason, text=text)
+
+    def _record(self, visible, key, item, runs, per, recorded):
+        """Equipment: what the materials say was made goes into this week's tally as it is known
+        (a quit midway keeps it). Consumables show in get_items - nothing to keep."""
+        if visible or runs <= recorded:
+            return recorded
+        try:
+            ws.crafted_add(self.week, key, item, (runs - recorded) * per, self.by)
+        except OSError:
+            return recorded
+        return runs
+
+    def _blocked(self, kind, before_w, moved, since):
+        """A blocked answer: wait and go on, or the reason to stop. The wait shows on the row."""
+        if kind == POPUP:
+            self._say("wait", wait="popup", kind=kind, text="게임의 확인 창 버튼을 눌러 주세요 (AI 연속 실행 확인)")
+            return "stopped" if self.wait(POPUP_RETRY) else None
+        if not moved and before_w is not None:
+            w = wings(self.read)
+            if w is not None and w < before_w:
+                return "blocked_billed"
+        if since and time.time() - since > BLOCKED_GIVE_UP:
+            return "blocked_long"
+        if kind == LOADING:
+            self._say("wait", wait="loading", kind=kind, text="집을 나가는 중")
+            return "stopped" if self.wait(LOADING_RETRY) else None
+        self._say("wait", wait="blocked", kind=kind, text="게임 화면의 창을 닫아 주세요 (%s)" % (kind or "막힘"))
+        return "stopped" if self.wait(BLOCKED_RETRY) else None
