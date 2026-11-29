@@ -1065,6 +1065,22 @@ function drawSkills() {
 // and account storage takes it - moved there, every character crafts from it. The switches: bought at the auction -
 // their inputs drop out of the need (and out of the 재료 tab's netting).
 const n0 = (v) => (v ? fmt(v) : '·');
+const textScale = () => parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--text')) || 1;
+// a short count, never more than it is: 1234 -> 1.2k, 56789 -> 56k, 1234567 -> 1.2M
+const kNum = (v) => (v < 1000 ? String(v) : v < 10000 ? `${Math.floor(v / 100) / 10}k` : v < 1e6 ? `${Math.floor(v / 1000)}k` : `${Math.floor(v / 1e5) / 10}M`);
+// the 비축율 bar: one layer per 100 % from the row's left, stacked (each one darker where it lies on the one below);
+// past BAR_LAYERS the last layer stays full - the exact value is in the tooltip
+const BAR_LAYERS = 4;
+let storeShort = null;
+addEventListener('resize', () => { if (snap && snap.store && (innerWidth < 260 * textScale()) !== storeShort) drawStore(); });
+function barLayers(ratio) {
+  const out = [];
+  for (let i = 0; i < BAR_LAYERS && ratio > i; i++) {
+    const f = Math.min(ratio - i, 1) * 100;
+    out.unshift(`linear-gradient(to right, var(--bar) ${f.toFixed(1)}%, transparent ${f.toFixed(1)}%)`);
+  }
+  return out.join(', ');
+}
 function drawStore() {
   const box = $('tab-store');
   box.replaceChildren();
@@ -1088,36 +1104,52 @@ function drawStore() {
     sw.appendChild(c);
   }
   box.appendChild(sw);
+  // no sideways scroll at any width / 글자 % (user 2026-11-29): the name takes what is left and ends in ...; the
+  // 비축율 is the row's background bar (BAR_LAYERS, a layer per 100 % from the same start, each darker); the
+  // numbers short (1.2k) when narrow; the exact values in the row's tooltip
+  const short = storeShort = innerWidth < 260 * textScale();
+  box.classList.toggle('short', short);
+  const num = (v) => (!v ? '·' : !short && v < 10000 ? fmt(v) : kNum(v));
+  const pct = (x) => `${Math.round(x * 100)}%`;
   const t = el('table', 'store');
   const h = el('tr');
   for (const [txt, cls, tip] of [
-    ['재료', '', '스크롤 납품에 쓰이는 재료 · 공용 완성품(장비는 계정 창고에 못 넣어 빠짐)\n● = 가방·캐릭터 창고에 있고 계정 창고에 넣을 수 있음'],
+    ['재료', '', `스크롤 납품에 쓰이는 재료 · 공용 완성품(장비는 계정 창고에 못 넣어 빠짐)\n막대 = 비축율: 보유(인벤+창고+계정) ÷ 한 주 필요량(${S.target}명 · 퀘스트 전부) — 100%마다 한 겹 더 진하게\n빨간 점 = 계정 창고로 옮길 것(계정 창고만으로 한 주가 안 됨) · 파란 점 = 가방에 있지만 옮길 필요 없음`],
     ['인벤', 'r', '접속 캐릭터의 가방'],
     ['창고', 'r', '접속 캐릭터의 캐릭터 창고'],
-    ['계정', 'r', '계정 창고 — 모든 캐릭터가 씀'],
-    ['비축', 'r', `보유(인벤+창고+계정) ÷ 한 주 필요량 — ${S.target}명 · 퀘스트 전부, 보고 진행과 무관\n100%를 넘으면 그만큼 몇 주치`]]) {
+    ['계정', 'r', '계정 창고 — 모든 캐릭터가 씀']]) {
     const th = el('th', cls, txt);
     th.title = tip;
     h.appendChild(th);
   }
   t.appendChild(h);
   for (const r of S.rows) {
-    const quiet = !r.storable || (!r.held && !r.need);
+    const quiet = !r.storable || !r.need;
     const tr = el('tr', `${r.level && !r.shared ? 'sub' : ''}${quiet ? ' quiet' : ''}`);
-    const n = el('td', 'nw');
+    const n = el('td', 'name');
     if (r.level && !r.shared) n.style.paddingLeft = `${2 + r.level * 4}px`;
     if (r.dot) n.appendChild(span('rdot'));
+    else if (r.blue) n.appendChild(span('rdot blue'));
     n.append(r.name);
-    const tip = [r.name, `인벤 ${fmt(r.inv)} · 캐릭터 창고 ${fmt(r.char)} · 계정 창고 ${fmt(r.acc)}`];
-    if (r.dot) tip.push('계정 창고로 옮기면 다른 캐릭터도 씁니다');
-    if (!r.storable) tip.push(`계정 창고에 넣을 수 없음${r.note ? ` — ${r.note}` : ''}`);
-    if (r.bought) tip.push('경매로 삼 — 하위 재료는 이 몫을 빼고 셈');
-    for (const o of r.others || []) tip.push(`${o.name}: ${fmt(o.n)}${o.at ? ` (${String(o.at).slice(5, 16)} 확인)` : ''}`);
-    n.title = tip.join('\n');
-    const ratio = el('td', 'r nw', r.ratio == null ? '–' : `${Math.round(r.ratio * 100)}%`);
-    ratio.title = r.need ? `보유 ${fmt(r.held)} / 한 주 필요 ${fmt(r.need)}${r.ratio >= 1 ? ` — 약 ${(Math.floor(r.ratio * 10) / 10).toLocaleString('ko-KR')}주치` : ''}`
-      : '한 주 필요 없음';
-    tr.append(n, el('td', 'r', n0(r.inv)), el('td', 'r', n0(r.char)), el('td', 'r', n0(r.acc)), ratio);
+    if (r.need && r.ratio) tr.style.backgroundImage = barLayers(r.ratio);
+    const note = [];
+    if (r.dot) note.push(`빨간 점: 계정 창고로 옮기면 다른 캐릭터도 씀 — 계정 ${pct(r.acc_ratio || 0)}`);
+    else if (r.blue) {
+      note.push(r.need ? `파란 점: 인벤에 있음 — ${r.keep ? `납품용 ${fmt(r.keep)} — 가방에 둠` : `계정 창고는 이미 충분(계정 ${pct(r.acc_ratio)})`}`
+        : '파란 점: 인벤에 있음 — 한 주 필요가 없어 옮길 이유 없음');
+    }
+    if ((r.dot || r.blue) && r.need) note.push(`점은 계정 창고만, 막대는 전체 보유 기준 (계정 ${pct(r.acc_ratio || 0)} · 전체 ${pct(r.ratio || 0)})`);
+    if (!r.need) note.push(`막대 없음 — 한 주 필요 0${r.why ? `: ${r.why}` : ''}`);
+    if (!r.storable) note.push(`계정 창고에 넣을 수 없음${r.note ? ` — ${r.note}` : ''}`);
+    if (r.bought) note.push('경매로 삼 — 하위 재료는 이 몫을 빼고 셈');
+    for (const o of r.others || []) note.push(`${o.name}: ${fmt(o.n)}${o.at ? ` (${String(o.at).slice(5, 16)} 확인)` : ''}`);
+    setTip(tr, {
+      title: r.name,
+      sub: r.need ? `비축 ${pct(r.ratio || 0)}${r.ratio >= 1 ? ` · 약 ${(Math.floor(r.ratio * 10) / 10).toLocaleString('ko-KR')}주치` : ''}` : '한 주 필요 없음',
+      rows: [['한 주 필요', fmt(r.need)], ['보유', fmt(r.held), 'strong'], ['인벤', fmt(r.inv)], ['캐릭터 창고', fmt(r.char)], ['계정 창고', fmt(r.acc)]],
+      note: note.join('\n') || null,
+    });
+    tr.append(n, el('td', 'r', num(r.inv)), el('td', 'r', num(r.char)), el('td', 'r', num(r.acc)));
     t.appendChild(tr);
   }
   box.appendChild(t);
@@ -1214,7 +1246,11 @@ window.widget.onFeed((d) => {
     placeBubble();                       // the ☰ may have moved to the other end
     if (d.width) setWidthTip(d.width, d.defWidth);
     // 글자 % (1.6.0): the reading text only (style.css --text); lines grow, the list fits again
-    if (d.text) { document.documentElement.style.setProperty('--text', String(d.text / 100)); fitTab(); placeBubble(); }
+    if (d.text) {
+      document.documentElement.style.setProperty('--text', String(d.text / 100));
+      if (snap && snap.store) drawStore();          // its short numbers go by width and 글자 %
+      fitTab(); placeBubble();
+    }
   } else if (d.type === 'width') {
     // the side bar is being dragged: a live label; gone when let go
     const lab = $('wlabel');

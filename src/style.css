@@ -198,7 +198,8 @@ td.r, th.r { text-align: right; font-variant-numeric: tabular-nums; }
 .chip.teal { background: var(--teal); cursor: pointer; }
 .chip.off  { color: var(--dim); background: rgba(255,255,255,.06); cursor: pointer; }
 .rdot { display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: var(--red); margin-right: 3px; vertical-align: 1px; }
-.rdot.tabdot { margin: 0 0 0 3px; vertical-align: 2px; }      /* on the 창고 tab: after its label */
+.ptabs button { position: relative; }
+.rdot.tabdot { position: absolute; top: 2px; right: 3px; margin: 0; }   /* on the 창고 tab: its corner, no width taken (the label never cut by it) */
 tr.quiet td { opacity: .45; }
 /* 계정 mode's 품목 grid: an item per row, a character per column - reported (✓) greyed, what is left stands out */
 #tab-grid table tr > :first-child { width: 100%; max-width: 0; overflow: hidden; text-overflow: ellipsis; }
@@ -208,7 +209,16 @@ tr.quiet td { opacity: .45; }
 #tab-grid th.cur { color: var(--white); }
 #tab-grid td.cur { background: rgba(255,255,255,.04); }
 #tab-grid td.risk { color: var(--yellow); font-weight: 700; }      /* dropped at the reset unless reported */
-#tab-store table tr > :first-child { width: 100%; }
+/* 창고: never wider than the tab - the name takes the rest and ends in ...; the numbers fixed (short = 1.2k when narrow);
+   the 비축율 bar is each row's background (renderer barLayers: a layer per 100 %, stacked = darker) */
+#tab-store { --bar: rgba(23, 168, 138, .2); overflow-x: hidden; }
+#tab-store table { table-layout: fixed; }
+#tab-store th.r { width: calc(var(--text) * 38px); }
+#tab-store.short th.r { width: calc(var(--text) * 27px); }
+#tab-store.short td.r { font-size: calc(var(--text) * 10px); padding: 1px 2px; }
+#tab-store td.name, #tab-store th:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#tab-store td.r { overflow: hidden; white-space: nowrap; }
+.rdot.blue { background: var(--sky); }
 #tab-store .chips.sub { margin-bottom: 3px; gap: 3px; }
 .pill.unnamed { background: #c98a1c; }
 

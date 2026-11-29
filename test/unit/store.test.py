@@ -77,7 +77,11 @@ v = feed.store_view(record(), KEY, RECIPES, {}, pl["account_storage"], pl)
 rw = {x["name"]: x for x in v["rows"]}
 check("view: no finished equipment (론 엣지소드S is not a row)", SWORD not in rw)
 check("view: 강철괴 inv 40 · acc 600 -> 640 / 252 = 254% (over 100 % kept)", rw["강철괴"]["inv"] == 40 and rw["강철괴"]["acc"] == 600 and rw["강철괴"]["ratio"] == round(640 / 252, 3))
-check("view: red dot - 강철괴 in the bag, 합금강괴 in character storage", rw["강철괴"]["dot"] and rw["합금강괴"]["dot"] and rw["합금강괴"]["char"] == 3)
+check("view: red dot - 합금강괴 in character storage, account storage short (0 / 72)", rw["합금강괴"]["dot"] and not rw["합금강괴"]["blue"] and rw["합금강괴"]["char"] == 3)
+check("view: blue dot - 강철괴 in the bag while account storage holds a week (600 / 252): the row only",
+      rw["강철괴"]["blue"] and not rw["강철괴"]["dot"] and rw["강철괴"]["acc_ratio"] == round(600 / 252, 3))
+check("view: account storage alone under 100 % with the bag making it over: still red (the dot is account only)",
+      (lambda r: r["dot"] and r["ratio"] >= 1 and r["acc_ratio"] < 1)({x["name"]: x for x in feed.store_view(record(), KEY, RECIPES, {}, {"강철괴": 200}, {"inventory": {"강철괴": 100}, "account_storage": {"강철괴": 200}})["rows"]}["강철괴"]))
 check("view: 연금술 부스러기 in the bag - not storable, no dot, its note", not rw["연금술 부스러기"]["dot"] and not rw["연금술 부스러기"]["storable"] and rw["연금술 부스러기"]["note"])
 check("view: the tab's dot", v["dot"] is True)
 check("view: shared products first", v["rows"][0]["shared"])
@@ -85,6 +89,22 @@ check("view: another character's last seen holdings (보조 강철괴 12)", any(
 v2 = feed.store_view(record(), KEY, RECIPES, {}, {"강철괴": 600}, {"account_storage": {"강철괴": 600}})
 check("view: all in account storage -> no dot anywhere", v2["dot"] is False)
 check("view: the auction choices offered, none on", v["auction"] == ["합금강괴", "상급 옷감", "상급 가죽"] and v["bought"] == [])
+check("view: a row with a need has no reason (why)", rw["강철괴"]["why"] is None)
+feed.STORE["bought"] = {"합금강괴"}
+rb = {x["name"]: x for x in feed.store_view(record(), KEY, RECIPES, {}, {}, {})["rows"]}
+check("view, 합금강괴 bought: 동 광석 has no need - why names the bought material",
+      rb["동 광석"]["need"] == 0 and rb["동 광석"]["ratio"] is None and rb["동 광석"]["why"] == "합금강괴 경매 구매로 빠짐", json.dumps(rb["동 광석"], ensure_ascii=False))
+rb = {x["name"]: x for x in feed.store_view(record(), KEY, RECIPES, {}, {}, {"inventory": {"동 광석": 5}})["rows"]}
+check("...동 광석 in the bag with no need: blue, not red (no reason to move it)", rb["동 광석"]["blue"] and not rb["동 광석"]["dot"])
+feed.STORE["bought"] = set()
+per = w0[PARTS] // 6                                  # one character's whole week of 유탄 부품 (count x quests)
+sv = lambda inv: {x["name"]: x for x in feed.store_view(record(), KEY, RECIPES, {}, {PARTS: 96}, {"inventory": {PARTS: inv}, "account_storage": {PARTS: 96}})["rows"]}[PARTS]
+p = sv(per)
+check(f"유탄 부품 {per} in the bag = this character's unreported share: kept there - blue, not red (account 96 short of a week)",
+      p["keep"] == per and p["blue"] and not p["dot"], json.dumps(p, ensure_ascii=False))
+p = sv(per + 20)
+check("...20 over that share: red (the over part is to move)", p["keep"] == per and p["dot"] and not p["blue"], json.dumps(p, ensure_ascii=False))
+feed.STORE["bought"] = set()
 
 print(f"{n} checks")
 print("ALL OK" if ok else "SOME FAILED")

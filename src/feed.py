@@ -517,15 +517,22 @@ def store_view(record, key, recipes, stock, account, places):
     storage - and the 비축율 = all of it / one whole week's need (week_need; over 100 % = more than a week).
     dot: held in the bag or character storage and storable in account storage (catalog not_storable: never) -
     moving it there lets every character craft from it. Other characters: their last seen bag + storage (holdings).
-    -> {rows: [{name, level, inv, char, acc, held, need, ratio, storable, note, dot, bought, others}], dot, bought,
-        auction}"""
+    -> {rows: [{name, level, inv, char, acc, held, need, ratio, storable, note, dot, bought, others, why}], dot, bought,
+        auction}  (why: a row with no week's need - below a material bought at auction, or no quest uses it)"""
     if not recipes:
         return None
     need = week_need(record, recipes, PER_WEEK)
+    q, _ = ws.quests_per_item(record, PER_WEEK)
+    me = (record.get("chars", {}).get(key) or {}).get("items", {})
     names = ledger.materials(recipes)
     order, level = ledger.order_down(names)
     inv_all = (places or {}).get("inventory", {})
     char_all = (places or {}).get("character_storage", {})
+    cut = {}                                         # a material below one bought at auction: no need of its own
+    for b in sorted(STORE["bought"]):
+        for m in ledger.order_down([b])[0]:
+            if m != b:
+                cut.setdefault(m, b)
     rows_out = []
     for n in order:
         inv, char, acc = inv_all.get(n, 0), char_all.get(n, 0), account.get(n, 0)
@@ -537,11 +544,24 @@ def store_view(record, key, recipes, stock, account, places):
             h = (c.get("holdings") or {}).get(n, 0)
             if k != key and h > 0:
                 others.append({"name": c.get("name") or k, "n": h, "at": c.get("holdings_at")})
+        # the dots go by account storage alone (user 2026-11-29): out of it and short there = red (up to the tab and the
+        # mode button); out of it while account storage already holds a week (or nothing needs it) = blue, the row only -
+        # a little kept in the bag on purpose (분해된 장비 부품 pay the fee when crafting from storage) is not a to-do
+        # a shared product (유탄 부품 · 키트) is itself reported, from the bag: this character's unreported share stays
+        # in the bag (count x quests left) - only what is over that is "to move" (운영담당 2026-11-29)
+        keep = 0
+        if n in SHARED:
+            left = max(q - ((me.get(n) or {}).get("reported") or 0), 0)
+            keep = min(inv, left * (record.get("goals", {}).get(n) or DEFAULT_GOAL.get(n, 6)))
+        out = storable and (inv + char) > 0
+        acc_ratio = round(acc / want, 3) if want else None
+        red = storable and (inv - keep + char) > 0 and want > 0 and acc < want
         rows_out.append({
             "name": n, "level": 0 if n in SHARED else level.get(n, 0), "inv": inv, "char": char, "acc": acc, "held": held,
-            "need": want, "ratio": round(held / want, 3) if want else None, "storable": storable,
-            "note": NOT_STORABLE.get(n) if not storable else None, "dot": storable and (inv + char) > 0,
+            "need": want, "ratio": round(held / want, 3) if want else None, "acc_ratio": acc_ratio, "storable": storable,
+            "note": NOT_STORABLE.get(n) if not storable else None, "dot": red, "blue": out and not red, "keep": keep,
             "bought": n in STORE["bought"], "shared": n in SHARED, "others": others,
+            "why": None if want else (f"{cut[n]} 경매 구매로 빠짐" if n in cut else "납품 퀘스트에 직접 안 쓰임"),
         })
     rows_out.sort(key=lambda r: (0 if r["shared"] else 1, r["level"], r["name"]))
     return {"rows": rows_out, "dot": any(r["dot"] for r in rows_out), "bought": sorted(STORE["bought"]),
