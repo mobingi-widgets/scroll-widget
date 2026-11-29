@@ -17,6 +17,7 @@ const ICONS = {
   agent: '<rect x="1.5" y="2.5" width="13" height="11" rx="2"/><path d="M4.4 6.3l2.4 2-2.4 2"/><path d="M8.6 10.4h3"/>',   // a command line (AI 에이전트 연결)
   // a wing - what spends 정령의 날개 (the widget's 소모 기능, 2026-11-29). Drawn here: never the game's picture
   wing: '<path d="M1.8 4.6C5 2.9 10.4 2.6 14.3 4.1c-1.3 1.5-3 2.2-4.7 2.3 1.1.8 1.8 1.8 2 2.9-1.7.2-3.3-.3-4.6-1.2.5 1.1.6 2.3.4 3.4C4.6 10.6 2.7 8 1.8 4.6z"/>',
+  log: '<path d="M13.3 2.7c-4.6.2-8.1 3.4-8.6 8.4 4.9-.4 8.2-3.8 8.6-8.4z"/><path d="M2.6 13.4l6.6-6.6"/>',   // a quill (앱 로그 - 🪶 on a toast)
 };
 
 function el(tag, cls, text) {
