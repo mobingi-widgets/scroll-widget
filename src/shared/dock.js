@@ -6,12 +6,12 @@
 // the game (guide.html) shows:
 //   - snap lines 8 DIP inside the left, right, top and bottom edges; within 20 DIP the
 //     overlay snaps to one (a corner = two at once), elsewhere it moves on a 4-DIP grid,
-//   - the other overlays (they publish their bounds in %APPDATA%\mabimo-overlays\<name>.json),
 //   - a live label: "오른쪽 · 여백 88px · 세로 37% · 아래로 펼침".
-// Dropped onto another overlay it is pushed to the nearest free spot. No game-UI areas are
-// kept out (user 2026-11-27: they would need updating with every game patch) - where to
-// put it over the game is the user's call. The result is kept relative to the game window
-// (align + dx, fy or fyb), so it follows the window.
+// It goes exactly where it is dropped - over another overlay too (user 2026-11-30: some keep them overlapped on
+// purpose, or play in a small game window). The programs know nothing of each other: no shared registry, no
+// pushing aside, no stopping short of a neighbour - what overlays share belongs to mobingi-addon only. No game-UI
+// areas are kept out either (user 2026-11-27: they would need updating with every game patch). The result is kept
+// relative to the game window (align + dx, fy or fyb), so it follows the window.
 //
 // The area (user 2026-11-27): the window is the area the user set - its place, width and
 // height (areaRect) - and does not move or grow with its content. The content sticks to the
@@ -29,10 +29,8 @@ const path = require('path');
 const SNAP = 20;          // DIP: this close to a snap line -> on it
 const GAP = 8;            // DIP: a snapped edge keeps this gap
 const GRID = 4;           // DIP: free placement grid
-const REG_FRESH_MS = 15000;
 
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
-const hit = (a, b) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
 
 // The area on the game window g (DIP rect) from the settings a = { align, dx (DIP), width (CSS
 // px), valign, fy | fyb, maxH (CSS px; null = to the game window's far edge) } at this zoom ->
@@ -56,79 +54,18 @@ function create(opts) {
   //         side the content sticks to now, onState(state) (to the page), onDrop(result),
   //         cursor() (optional, tests) }
   const { win, name, title } = opts;
-  const regDir = path.join(app.getPath('appData'), 'mabimo-overlays');
-  const regFile = path.join(regDir, `${name}.json`);
+  // the shared registry of before (until 2026-11-30): this program's own old entry goes, once; the folder stays
+  // (another program's may still be there - an old one ignores entries older than 15 s anyway)
+  try { fs.unlinkSync(path.join(app.getPath('appData'), 'mabimo-overlays', `${name}.json`)); } catch { /* none */ }
   let drag = null;
   let timer = null;
   let guide = null;
   let guideReady = false;
   let lastSent = '';
-  let lastPub = { key: '', t: 0 };
 
-  // ------------------------------------------------------------- registry
-  function publish(bounds) {
-    const key = bounds ? `${bounds.x},${bounds.y},${bounds.width},${bounds.height}` : 'none';
-    if (key === lastPub.key && Date.now() - lastPub.t < 5000) return;
-    lastPub = { key, t: Date.now() };
-    try {
-      fs.mkdirSync(regDir, { recursive: true });
-      fs.writeFileSync(regFile, JSON.stringify({ name, title, pid: process.pid, t: Date.now(), bounds: bounds || null }));
-    } catch { /* not fatal */ }
-  }
-  function unpublish() { try { fs.unlinkSync(regFile); } catch { /* gone */ } }
-  function alive(pid) { try { process.kill(pid, 0); return true; } catch { return false; } }   // signal 0 = existence check only
-  function others() {
-    const out = [];
-    let names = [];
-    try { names = fs.readdirSync(regDir); } catch { return out; }
-    for (const n of names) {
-      if (!n.endsWith('.json') || n === `${name}.json`) continue;
-      try {
-        const r = JSON.parse(fs.readFileSync(path.join(regDir, n), 'utf8'));
-        if (!r.bounds || Date.now() - r.t > REG_FRESH_MS || !alive(r.pid)) continue;
-        out.push({ name: r.title || r.name, x: r.bounds.x, y: r.bounds.y, w: r.bounds.width, h: r.bounds.height, other: true });
-      } catch { /* half-written or foreign file */ }
-    }
-    return out;
-  }
-
-  // ---------------------------------------------------------------- zones
-  // the only areas to stay off: the other overlays (no game-UI areas - see the top)
-  function zonesFor(_g) {
-    return others();
-  }
-  function hitsOf(r, _g, zones) {
-    return zones.filter((z) => hit(r, z));
-  }
   function inside(r, g) {
     return { x: clamp(r.x, g.x, g.x + g.width - r.w), y: clamp(r.y, g.y, g.y + g.height - Math.min(r.h, g.height)) };
   }
-  // the nearest spot without a hit: step out of whatever is hit, up to three steps deep
-  function pushOut(r, g, zones) {
-    let best = null;
-    const queue = [{ x: r.x, y: r.y, depth: 0 }];
-    const seen = new Set();
-    while (queue.length) {
-      const c = queue.shift();
-      const p = inside({ ...r, x: c.x, y: c.y }, g);
-      const key = `${Math.round(p.x)},${Math.round(p.y)}`;
-      if (seen.has(key)) continue;
-      seen.add(key);
-      const cand = { ...r, x: p.x, y: p.y };
-      const hs = hitsOf(cand, g, zones);
-      if (!hs.length) {
-        const d = Math.hypot(p.x - r.x, p.y - r.y);
-        if (!best || d < best.d) best = { x: p.x, y: p.y, d };
-        continue;
-      }
-      if (c.depth >= 3) continue;
-      const z = hs[0];
-      queue.push({ x: z.x - r.w - 1, y: p.y, depth: c.depth + 1 }, { x: z.x + z.w + 1, y: p.y, depth: c.depth + 1 },
-        { x: p.x, y: z.y - r.h - 1, depth: c.depth + 1 }, { x: p.x, y: z.y + z.h + 1, depth: c.depth + 1 });
-    }
-    return best;
-  }
-
   // ------------------------------------------------------------- the drag
   function describe(r, g, snaps) {
     const align = snaps.left ? 'left' : snaps.right ? 'right' : (r.x + r.w / 2 < g.x + g.width / 2 ? 'left' : 'right');
@@ -174,25 +111,22 @@ function create(opts) {
     y = pin.y;
     moveTo(x, y);
     const r = { x, y, w, h };
-    const zones = zonesFor(g);
-    const hs = hitsOf(r, g, zones);
     const d = describe(r, g, snaps);
     const side = d.align === 'left' ? '왼쪽' : '오른쪽';
     const up = d.valign === 'bottom';
-    const text = hs.length ? `${hs.map((z) => z.name).join(' · ')}와 겹침 — 놓으면 옆으로 옮김`
-      : `${side} · 여백 ${d.dx}px · ${up ? `아래 끝 ${Math.round(d.fyb * 100)}%` : `세로 ${Math.round(d.fy * 100)}%`}` +
-        ` · ${up ? '위로' : '아래로'} 펼침${snaps.top ? ' · 위에 붙음' : snaps.bottom ? ' · 아래에 붙음' : ''}`;
+    const text = `${side} · 여백 ${d.dx}px · ${up ? `아래 끝 ${Math.round(d.fyb * 100)}%` : `세로 ${Math.round(d.fy * 100)}%`}` +
+      ` · ${up ? '위로' : '아래로'} 펼침${snaps.top ? ' · 위에 붙음' : snaps.bottom ? ' · 아래에 붙음' : ''}`;
     const model = {
       w: g.width, h: g.height,
-      zones: zones.map((z) => ({ name: z.name, x: z.x - g.x, y: z.y - g.y, w: z.w, h: z.h, hit: hs.includes(z), other: !!z.other })),
+      zones: [],                              // (guide.js draws what is in it - nothing kept out any more)
       lines: [{ v: true, at: GAP, on: snaps.left }, { v: true, at: g.width - GAP, on: snaps.right },
         { v: false, at: GAP, on: snaps.top }, { v: false, at: g.height - GAP, on: snaps.bottom }],
       box: { x: x - g.x, y: y - g.y, w, h, anchor: d.valign },     // anchor: the edge the content sticks to
-      label: { text, bad: hs.length > 0 },
+      label: { text, bad: false },
     };
     const key = JSON.stringify(model);
     if (key !== lastSent && guide && guideReady) { lastSent = key; guide.webContents.send('guide', model); }
-    opts.onState({ on: true, blocked: hs.length > 0, label: text });
+    opts.onState({ on: true, blocked: false, label: text });
   }
 
   function start(testCursor) {
@@ -230,16 +164,10 @@ function create(opts) {
     if (!g) {
       result = { appPos: { x: b.x, y: b.y } };
     } else {
-      let r = { x: b.x, y: b.y, w: b.width, h: b.height };
-      const zones = zonesFor(g);
-      let pushed = null;
-      if (hitsOf(r, g, zones).length) {
-        const spot = pushOut(r, g, zones);
-        if (spot) { r = { ...r, x: spot.x, y: spot.y }; pushed = hitsOf({ x: b.x, y: b.y, w: b.width, h: b.height }, g, zones).map((z) => z.name); }
-      }
+      const r = { x: b.x, y: b.y, w: b.width, h: b.height };      // where it was dropped, overlapping or not
       const snaps = { left: Math.abs(r.x - (g.x + GAP)) < 1, right: Math.abs(r.x + r.w - (g.x + g.width - GAP)) < 1,
         top: Math.abs(r.y - (g.y + GAP)) < 1, bottom: Math.abs(r.y + r.h - (g.y + g.height - GAP)) < 1 };
-      result = { ...describe(r, g, snaps), pushed, dropped: { x: b.x, y: b.y, w: b.width, h: b.height }, zones };
+      result = { ...describe(r, g, snaps), dropped: { x: b.x, y: b.y, w: b.width, h: b.height } };
     }
     opts.onState({ on: false, blocked: false, label: '' });
     opts.onDrop(result);
@@ -268,7 +196,7 @@ function create(opts) {
   // The thin bar on the edge away from the anchored side (user 2026-11-27): while it is
   // dragged that edge moves with the cursor. side = the edge being dragged ('left' | 'right').
   // The width (CSS px, the page's own unit) changes by the cursor's way from where it was
-  // pressed, in 4-px steps, within [min, max], stopping a gap short of another overlay beside it.
+  // pressed, in 4-px steps, within [min, max] (another overlay beside it does not stop it - 2026-11-30).
   // onWidth(css, done) applies it. (Until 1.6.1 / 1.4.3 the edge jumped to the cursor itself: a
   // press a few px inside the bar shrank the overlay 2-6 px, and the bar slid away from a
   // double-click.)
@@ -277,13 +205,7 @@ function create(opts) {
   function widthStart({ side, zoom, min, max, base, onWidth }) {
     const b = win.getBounds();
     const anchor = side === 'left' ? b.x + b.width : b.x;
-    // the other overlays beside it (they do not move meanwhile): the farthest the edge may go
-    let room = Infinity;
-    for (const o of others()) {
-      if (o.y >= b.y + b.height || o.y + o.h <= b.y) continue;
-      if (side === 'left' && o.x + o.w <= b.x + 1) room = Math.min(room, anchor - (o.x + o.w) - GAP);
-      if (side === 'right' && o.x >= b.x + b.width - 1) room = Math.min(room, o.x - anchor - GAP);
-    }
+    const room = Infinity;
     const from = Number.isFinite(base) ? base : Math.round(b.width / zoom);
     wdrag = { side, zoom, min, max, onWidth, anchor, room, from, x0: opts.cursor().x, last: from };
     clearInterval(wtimer);
@@ -311,19 +233,12 @@ function create(opts) {
   // ------------------------------------------------------------ height bar
   // The area's height (user 2026-11-27), by the cursor's way from the press, followed here: with
   // the area growing upward its top moves with the cursor, so the page cannot measure the drag.
-  // up = the bar is on the area's top (drag up = taller). Stops a gap short of another overlay
-  // above or below. Not moved (under 2 DIP) = a click: onHeight(base, true, false), nothing to save.
+  // up = the bar is on the area's top (drag up = taller). Not moved (under 2 DIP) = a click:
+  // onHeight(base, true, false), nothing to save.
   let hdrag = null;
   let htimer = null;
   function heightStart({ up, zoom, base, min, max, onHeight }) {
-    const b = win.getBounds();
-    let room = Infinity;                 // DIP the far edge may still move outward
-    for (const o of others()) {
-      if (o.x >= b.x + b.width || o.x + o.w <= b.x) continue;
-      if (up && o.y + o.h <= b.y + 1) room = Math.min(room, b.y - (o.y + o.h) - GAP);
-      if (!up && o.y >= b.y + b.height - 1) room = Math.min(room, o.y - (b.y + b.height) - GAP);
-    }
-    const top = Math.max(min, Math.min(max, Number.isFinite(room) ? base + Math.max(0, room) / zoom : max));
+    const top = Math.max(min, max);
     hdrag = { up, zoom, base, min, top, onHeight, y0: opts.cursor().y, moved: false, last: base };
     clearInterval(htimer);
     htimer = setInterval(() => heightStep(false), 16);
@@ -343,14 +258,14 @@ function create(opts) {
     hdrag = null;
   }
 
-  return { start, end, active: () => !!drag, publish, unpublish, guideWindow: () => guide, others,
+  return { start, end, active: () => !!drag, guideWindow: () => guide,
     widthStart, widthEnd, widthActive: () => !!wdrag, heightStart, heightEnd, heightActive: () => !!hdrag };
 }
 
-// A dialog of ours (the update window, the notice) clear of the overlays (user report 2026-11-27,
-// 1.9.2 / 1.6.2: it went under them). want = where it would go ({ x, y, width, height }, DIP),
-// avoid = the overlays' rectangles (this program's and others() - each program re-raises its own
-// overlay, so a dialog stays out from under them by its place, not by a z-order fight), area =
+// A dialog of ours (the update window, the notice) clear of this program's overlay (user report 2026-11-27,
+// 1.9.2 / 1.6.2: it went under it). want = where it would go ({ x, y, width, height }, DIP),
+// avoid = rectangles to keep clear of (this program's own - the programs know nothing of each other since
+// 2026-11-30; it re-raises its overlay, so a dialog stays out from under it by its place, not a z-order fight), area =
 // the work area. -> want when it overlaps none; else the nearest spot beside one of them (left,
 // right, above, below, GAP apart) inside the area that overlaps none; else want (nothing fits).
 function clearOf(want, avoid, area) {
