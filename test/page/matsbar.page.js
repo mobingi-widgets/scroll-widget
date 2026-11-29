@@ -18,6 +18,7 @@ const { SRC, ROOT, out: OUTDIR } = require('../lib/env');
 const t = require('../lib/check')();
 const out = OUTDIR('matsbar');
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+const fmtK = (v) => (!v ? '·' : Number(v).toLocaleString('ko-KR'));      // the table's number at the 330 px width
 
 function views() {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'widget-matsbar-'));
@@ -143,6 +144,30 @@ app.whenReady().then(async () => {
       by['합금강괴'].icon === 'bought' && by['강철괴'].bars > 0 && /합금강괴 경매 구매로 [\d,]+ 빠짐/.test(by['강철괴'].tip.note), JSON.stringify([by['합금강괴'], by['강철괴']]));
     t.check('...the switch shows on, in both tabs (one setting)', await js("[...document.querySelectorAll('#tab-mats .auction .chip')].find((c) => c.textContent === '합금강괴').classList.contains('teal')"));
     await shot('mats-after');
+
+    // the character mode's 재료 tab: the same table (one function), this character's remaining need (user 2026-11-29)
+    ov.webContents.send('feed', { ...demo, all_materials: V.before.mats, store: V.before.store, shared_materials: V.before.mats.rows.map((r) => ({ ...r })) });
+    await wait(250);
+    await js("window.__setMode('char'); window.__setExpanded(true); document.querySelector('[data-tab=mats]').click()");
+    await wait(300);
+    t.check('character mode 재료: the same columns (재료 · 필요 · 캐릭 · 계정 · 할 일)', JSON.stringify(await js("[...document.querySelectorAll('#tab-mats table.mats th')].map((e) => e.textContent)")) === '["재료","필요","캐릭","계정",""]');
+    const cm = await read();
+    const st = V.before.mats.rows.find((r) => r.name === '강철괴');
+    t.check('...캐릭 = this character\'s own (bag + character storage); the tooltip: 이 캐릭터 남은 양 기준, no 본캐 row',
+      cm['강철괴'].cells[1] === fmtK(st.main) && /이 캐릭터 남은 양 기준$/.test(cm['강철괴'].tip.sub) && !cm['강철괴'].tip.rows.some(([k]) => k === '본캐'), JSON.stringify(cm['강철괴']));
+    t.check('...the auction switch here too, and the rows\' right-click (data-mat)', await js("!!document.querySelector('#tab-mats .auction') && document.querySelectorAll('#tab-mats tr[data-mat]').length > 3"));
+    for (const [w, text] of [[180, 1], [180, 1.5], [278, 1], [278, 1.5]]) {
+      ov.setContentSize(w, 760);
+      ov.webContents.send('feed', { type: 'window', text: text * 100, align: 'left', expanded: true });
+      await wait(300);
+      const f = await fit();
+      t.check(`character mode, width ${w}, 글자 ${text * 100}%: no sideways scroll, numbers whole, names readable`, f.over <= 0 && !f.cut.length && f.names, JSON.stringify(f));
+      await shot(`char-mats-${w}-${text * 100}`, 460);
+    }
+    ov.setContentSize(330, 760);
+    ov.webContents.send('feed', { type: 'window', text: 100, align: 'left', expanded: true });
+    await wait(300);
+    await shot('char-mats');
 
     // the icons with their words
     await js(`(() => { const d = document.createElement('div'); d.id = 'iconsheet';

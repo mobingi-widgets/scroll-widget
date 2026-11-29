@@ -667,31 +667,53 @@ function charPrompts(box) {
 const autos = [];                // { id, item, t }
 const autoAsks = [];             // { skill, items, t }
 const AUTO_KEEP_MS = 10 * 60000;
+// One line each, at any width / 글자 % (user 2026-11-29): [the item's badge - takes what is left, ends in ...] ✓
+// [되돌리기] [×] - the buttons keep their size and their place at the right end (where you press never moves); the
+// full name, when and by what rise it was checked, in the badge's tooltip. The newest AUTO_SHOWN; older ones fold
+// into one "+n" line (its tooltip lists them) - the band does not push the list away. The "어느 쪽?" line alike.
+const AUTO_SHOWN = 3;
+const hm = (t) => new Date(t).toTimeString().slice(0, 5);
 function autoBanners(box) {
   const now = Date.now();
   for (const list of [autos, autoAsks]) for (let k = list.length - 1; k >= 0; k -= 1) if (now - list[k].t > AUTO_KEEP_MS) list.splice(k, 1);
-  for (const a of autos) {
-    const d = el('div', 'ask');
-    d.append(chip(`${a.item} 보고 ✓`, 'green', `자동 체크 — 납품으로 보이는 변화(스킬 경험치 +${fmt(a.rise)}${a.kind === 'gear' ? ', 재료 그대로' : ''})에 보고 1건을 기록했습니다`), ' ');
-    const undo = el('button', 'btn hit', '되돌리기');
-    undo.title = '이 자동 체크를 되돌립니다 (보고 −1)';
-    const no = el('button', 'btn hit', '×');
+  const shown = autos.slice(-AUTO_SHOWN);
+  const folded = autos.slice(0, Math.max(autos.length - AUTO_SHOWN, 0));
+  if (folded.length) {
+    const d = el('div', 'ask line');
+    d.append(chip(`+${folded.length}건 자동 체크`, 'green grow', folded.map((a) => `${hm(a.t)} ${a.item} 보고 ✓`).join('\n')));
+    box.appendChild(d);
+  }
+  for (const a of shown) {
+    const d = el('div', 'ask line');
+    d.append(chip(a.item, 'green grow', `${a.item} — 보고 1건 자동 체크 (${hm(a.t)})\n납품으로 보이는 변화: 스킬 경험치 +${fmt(a.rise)}${a.kind === 'gear' ? ', 재료 그대로' : ', 품목이 요구 개수만큼 줄어듦'}`));
+    d.append(span('fixed okmark', '✓'));
+    // narrow (180 px at a large 글자 %): the button is ↶ - the name keeps room to be read; the word in its tooltip
+    const undo = el('button', 'btn hit fixed push', innerWidth < 240 * textScale() ? '↶' : '되돌리기');
+    undo.title = '되돌리기 — 이 자동 체크를 되돌립니다 (보고 −1)';
+    const no = el('button', 'btn hit fixed', '×');
     no.title = '닫기 (기록은 그대로)';
     undo.onclick = () => { autos.splice(autos.indexOf(a), 1); window.widget.cmd({ cmd: 'auto-undo', id: a.id }); drawAsks(); };
     no.onclick = () => { autos.splice(autos.indexOf(a), 1); drawAsks(); };
     d.append(undo, no);
     box.appendChild(d);
   }
-  for (const q of autoAsks) {
-    const d = el('div', 'ask');
-    d.append(chip(`${q.skill} 보고?`, 'yellow', `${q.skill} 경험치가 납품만큼 올랐습니다 (+${fmt(q.rise)}) — 준비된 품목이 둘 이상이라 어느 쪽인지 골라 주세요`), ' ');
-    for (const item of q.items) {
-      const b = el('button', 'btn primary hit', item);
-      b.title = `${item} 보고 1건 기록`;
-      b.onclick = () => { autoAsks.splice(autoAsks.indexOf(q), 1); recentClick.set(item, Date.now()); window.widget.cmd({ cmd: 'report', item, delta: 1 }); drawAsks(); };
-      d.append(b, ' ');
+  for (const q of autoAsks.slice(-AUTO_SHOWN)) {
+    const d = el('div', 'ask line');
+    const lead = span('fixed askq', '어느 쪽?');
+    lead.title = `${q.skill} 경험치가 납품만큼 올랐습니다 (+${fmt(q.rise)}, ${hm(q.t)}) — 준비된 품목이 둘 이상이라 어느 쪽인지 골라 주세요`;
+    d.append(lead);
+    // a choice per way it adds up (autocheck.py sets): one item, or several handed in together (둘 다 / n개 모두)
+    for (const set of q.sets || q.items.map((i) => [i])) {
+      const b = el('button', `btn primary hit ${set.length === 1 ? 'grow' : 'fixed'}`, set.length === 1 ? set[0] : set.length === 2 ? '둘 다' : `${set.length}개 모두`);
+      b.title = `${set.join(' + ')} — 보고 ${set.length}건 기록`;
+      b.onclick = () => {
+        autoAsks.splice(autoAsks.indexOf(q), 1);
+        for (const item of set) { recentClick.set(item, Date.now()); window.widget.cmd({ cmd: 'report', item, delta: 1 }); }
+        drawAsks();
+      };
+      d.append(b);
     }
-    const no = el('button', 'btn hit', '×');
+    const no = el('button', 'btn hit fixed push', '×');
     no.title = '아님';
     no.onclick = () => { autoAsks.splice(autoAsks.indexOf(q), 1); drawAsks(); };
     d.append(no);
@@ -882,21 +904,13 @@ function drawMats() {
   box.replaceChildren();
   matsTabLabel();
   if (matsMode === 'all') { drawAllMats(box); return; }
-  const mats = snap.shared_materials || [];
-  if (!mats.length) { box.appendChild(el('div', 'empty', '남은 재료 없음')); return; }
-  const t = el('table');
-  const h = el('tr');
-  for (const [txt, cls, tip] of [['재료', '', '·n = 쓰는 품목 수 · ↳ = 위 재료의 가공 재료'],
-    ['필요', 'r', '대성공 없는 최악 기준'],
-    ['보유', 'r', '가방 · 캐릭터 창고 · 계정 창고'],
-    ['할 일', 'r', '−n = 부족 · 가공 n = 가공 횟수 · ✓⏳ = 가공가 끝나면 충족']]) {
-    const th = el('th', cls, txt);
-    th.title = tip;
-    h.appendChild(th);
+  // the character's: the same table, its own remaining quests; its own stock is "main" there (bag + character storage)
+  const me = (snap.char && snap.char.name) || '접속 캐릭터';
+  if (snap.shared_materials) {
+    drawAllMats(box, { char: true, rows: (snap.shared_materials || []).map((r) => ({ ...r, mine: r.main })), pooled: [], main: me, main_live: true, target: 1, unseen: 0 });
+    return;
   }
-  t.appendChild(h);
-  for (const m of mats) t.appendChild(ledgerRow(m, 'cur', true));
-  box.appendChild(t);
+  box.appendChild(el('div', 'empty', '레시피 읽는 중'));
 }
 
 // 계정 재료 (user 2026-11-29, as the 창고 tab): every character's remaining quests, netted (feed all_materials).
@@ -949,8 +963,12 @@ function matTodo(r, mainKnown) {
   return { kind, cls, lines, q };
 }
 
-function drawAllMats(box) {
-  const A = snap.all_materials;
+// both 재료 tabs (user 2026-11-29: the character's like the account's - one function, only the need differs):
+// given = the character's rows (feed shared_materials - this character's remaining quests) or nothing (all_materials)
+function drawAllMats(box, given) {
+  const A = given || snap.all_materials;
+  const C = !!(given && given.char);            // the character mode's
+  const basis = C ? '이 캐릭터 남은 양 기준' : '이번 주 남은 양 기준';
   if (!A) { box.appendChild(el('div', 'empty', '레시피 읽는 중')); return; }
   if (snap.store) box.appendChild(auctionSwitch(snap.store));
   const mainKnown = !!(A.main_live || A.main_seen);
@@ -965,12 +983,13 @@ function drawAllMats(box) {
   const t = el('table', 'mats');
   const h = el('tr');
   for (const [txt, cls, tip] of [
-    ['재료', '', `${A.target}명 전체 — 이번 주 남은 퀘스트의 재료 · ◆ = 본캐가 전원 몫을 만드는 품목 · ↳ = 위 재료의 가공 재료\n막대 = 확보율: (계정 + 본캐) ÷ 필요 — 이번 주 남은 양 기준(창고 탭은 한 주 전체) · 100%마다 한 겹 더 진하게` +
+    ['재료', '', C ? `이 캐릭터(${me}) — 남은 퀘스트의 재료 · ↳ = 위 재료의 가공 재료\n막대 = 확보율: (캐릭 + 계정) ÷ 필요 — 이 캐릭터 남은 양 기준(창고 탭은 한 주 전체) · 100%마다 한 겹 더 진하게`
+      : `${A.target}명 전체 — 이번 주 남은 퀘스트의 재료 · ◆ = 본캐가 전원 몫을 만드는 품목 · ↳ = 위 재료의 가공 재료\n막대 = 확보율: (계정 + 본캐) ÷ 필요 — 이번 주 남은 양 기준(창고 탭은 한 주 전체) · 100%마다 한 겹 더 진하게` +
       (A.unseen ? `\n이번 주에 아직 안 본 ${A.unseen}명은 14종 모두 남은 것으로 셉니다` : '')],
-    ['필요', 'r', '이번 주 남은 양 · 대성공 없는 최악 기준'],
+    ['필요', 'r', C ? '이 캐릭터의 남은 퀘스트 몫 · 대성공 없는 최악 기준' : '이번 주 남은 양 · 대성공 없는 최악 기준'],
     ['캐릭', 'r', `지금 접속한 캐릭터(${me})의 가방 + 캐릭터 창고`],
     ['계정', 'r', '계정 창고 — 보조는 여기 것만 씀'],
-    ['', 'i', `할 일 — ${Object.keys(MAT_ICONS).map((k) => MAT_WORDS[k]).join(' · ')}\n본캐 ${A.main}: ${mainState} (보유는 행 툴팁에)`]]) {
+    ['', 'i', `할 일 — ${Object.keys(MAT_ICONS).map((k) => MAT_WORDS[k]).join(' · ')}` + (C ? '' : `\n본캐 ${A.main}: ${mainState} (보유는 행 툴팁에)`)]]) {
     const th = el('th', cls, txt);
     th.title = tip;
     h.appendChild(th);
@@ -1010,7 +1029,7 @@ function drawAllMats(box) {
     const n = el('td', 'name', `◆ ${p.item}`);
     const todo = p.crafts ? { kind: 'craft', cls: '', q: { v: p.crafts }, lines: [`${fmt(p.want - p.made)}개 더 — 제작 ${p.crafts}회 (1회 ${p.per}개)`] } : { kind: 'ok', cls: '', lines: ['이미 충분'] };
     t.appendChild(row(n, 'pooled', p.want, p.mine, p.account, p.made, todo, {
-      title: p.item, sub: `확보 ${pct(p.want ? p.made / p.want : 1)} · 이번 주 남은 양 기준`,
+      title: p.item, sub: `확보 ${pct(p.want ? p.made / p.want : 1)} · ${basis}`,
       rows: [['필요', fmt(p.want)], ['계정 창고', fmt(p.account)], ['본캐', mainKnown ? fmt(p.main) : '?'], [me, fmt(p.mine)]],
       note: ['본캐가 전원 몫을 만듭니다', ...todo.lines].join('\n'),
     }, p.item));
@@ -1033,8 +1052,9 @@ function drawAllMats(box) {
     if (covered) note.unshift('상위 재고로 충분 — 위 재료를 이미 가진 만큼 이 재료는 더 필요 없음');
     t.appendChild(row(n, `${r.level ? 'sub' : ''}${r.zero || r.cut ? ' quiet' : ''}${r.zero ? ' zero' : ''}${covered ? ' covered' : ''}${todo.cls === 'bad' ? ' lack' : ''}`, r.need, r.mine, r.account, secured, todo, {
       title: r.name,
-      sub: r.need ? `확보 ${pct(secured / r.need)} · 이번 주 남은 양 기준` : covered ? '확보 100% · 상위 재고로 충분' : '이번 주 필요 없음',
-      rows: [['필요', fmt(r.need)], ['계정 창고', fmt(r.account)], ['본캐', mainKnown ? fmt(r.main) : '?'], [me, fmt(r.mine)],
+      sub: r.need ? `확보 ${pct(secured / r.need)} · ${basis}` : covered ? '확보 100% · 상위 재고로 충분' : '이번 주 필요 없음',
+      rows: [['필요', fmt(r.need)], ['계정 창고', fmt(r.account)], ...(C ? [] : [['본캐', mainKnown ? fmt(r.main) : '?']]),
+        [C ? `${me} (가방 + 캐릭터 창고)` : me, fmt(C ? r.main : r.mine)],
         ...(r.incoming ? [['가공 진행 중', `+${fmt(r.incoming)}`]] : [])],
       note: note.join('\n'),
     }, r.name));
@@ -1044,48 +1064,6 @@ function drawAllMats(box) {
 
 const hms = (s) => (s >= 3600 ? `${Math.floor(s / 3600)}시간 ${Math.round((s % 3600) / 60)}분` : `${Math.max(1, Math.round(s / 60))}분`);
 
-// One row of a netted ledger (feed.py net_ledger), for both views. Sub-materials are
-// indented under what they are for; the cell says the one thing to do, the tooltip how.
-function ledgerRow(r, mode, mainKnown) {
-  const tr = el('tr', r.level ? 'sub' : '');
-  const n = el('td', r.level ? 'nw' : null, (r.level ? '↳' : '') + r.name + (r.users.length > 1 ? ` ·${r.users.length}` : ''));
-  if (r.level) n.style.paddingLeft = `${2 + r.level * 4}px`;
-  const why = [`필요 ${fmt(r.need)}`];
-  if (r.direct) why.push(`  직속 ${fmt(r.direct)}` + (mode === 'all' ? ` (본캐 몫 ${fmt(r.need_main - Object.values(r.from_parents).reduce((a, b) => a + b, 0))} · 보조 몫 ${fmt(r.need_alt)})` : ''));
-  for (const [p, q] of Object.entries(r.from_parents)) why.push(`  ${p} 가공에 ${fmt(q)}`);
-  why.push(`공급: ${mode === 'all' ? `계정 ${fmt(r.account)} · 본캐 ${mainKnown ? fmt(r.main) : '?'}` : `보유 ${fmt(r.main + r.account)}`}` +
-    (r.incoming ? ` · 가공 진행 중 +${fmt(r.incoming)}` : ''));
-  if (r.not_storable) why.push('계정 창고 불가 — 본캐 보유분만 셈');
-  why.push(`쓰는 곳: ${r.users.join(', ')}`);
-  if (r.hint) why.push(r.hint);
-  n.title = why.join('\n');
-
-  // −n = short (gather / buy) · 가공 n = altering runs (their inputs are the rows below)
-  // · →n = move from the main's bag to account storage · ✓⏳ = covered once the altering lands
-  let todo;
-  if (r.alter_runs) {
-    todo = el('td', 'r hot nw', `가공 ${r.alter_runs}${r.alter_known ? '' : '?'}`);
-    todo.title = `부족 ${fmt(r.short)} → 가공 ${r.alter_runs}회` + (r.facility ? ` (${r.facility}` + (r.alter_secs ? `, 약 ${hms(r.alter_secs)}` : '') + ')' : '') +
-      (r.alter_known ? '' : '\n투입 재료를 아직 몰라 하위 재료가 빠졌습니다');
-  } else if (r.short && r.unsure) {
-    todo = el('td', 'r hot nw', `−${fmt(r.short)}?`);
-    todo.title = `부족 ${fmt(r.short)}? — 본캐 보유를 아직 몰라 0으로 셉니다`;
-  } else if (r.short) {
-    todo = el('td', 'r bad nw', `−${fmt(r.short)}`);
-    todo.title = `부족 ${fmt(r.short)}`;
-  } else if (r.move) {
-    todo = el('td', 'r hot nw', `→${fmt(r.move)}`);
-    todo.title = `본캐 가방에서 계정 창고로 ${fmt(r.move)}개`;
-  } else if (r.incoming && r.need > r.account + r.main) {
-    todo = el('td', 'r good nw', '✓⏳');
-    todo.title = `가공 중인 ${fmt(r.incoming)}개가 끝나면 충족`;
-  } else todo = el('td', 'r good', '✓');
-  if (r.move && (r.short || r.alter_runs)) { todo.textContent += ` →${fmt(r.move)}`; todo.title += `\n본캐 가방 → 계정 창고 ${fmt(r.move)}`; }
-  if (r.hint && r.short && !r.alter_runs) todo.title += `\n${r.hint}`;
-  if (mode === 'all') tr.append(n, el('td', 'r', fmt(r.need)), el('td', 'r', fmt(r.account)), el('td', 'r', mainKnown ? fmt(r.main) : '?'), todo);
-  else tr.append(n, el('td', 'r', fmt(r.need)), el('td', 'r', fmt(r.main + r.account)), todo);
-  return tr;
-}
 
 // -------------------------------------------------------------------- grid
 
@@ -1191,6 +1169,7 @@ let layoutWas = null;
 addEventListener('resize', () => {
   const now = `${innerWidth < 260 * textScale()}|${matsTight()}`;
   if (snap && snap.store && now !== layoutWas) kept(() => { drawStore(); drawMats(); });
+  if (!editing) drawAsks();                     // 자동 체크's lines: the button's word or ↶ by the width
   layoutWas = now;
 });
 function barLayers(ratio) {
@@ -1413,7 +1392,7 @@ window.widget.onFeed((d) => {
     asks.delete(d.item);
     drawAsks();
   } else if (d.type === 'auto-ask') {
-    autoAsks.push({ skill: d.skill, items: d.items || [], rise: d.rise, t: Date.now() });
+    autoAsks.push({ skill: d.skill, items: d.items || [], sets: d.sets || null, rise: d.rise, t: Date.now() });
     drawAsks();
   } else if (d.type === 'maybe_report') {
     const t = recentClick.get(d.item);
@@ -1432,6 +1411,7 @@ window.widget.onFeed((d) => {
     if (d.text) {
       document.documentElement.style.setProperty('--text', String(d.text / 100));
       if (snap && snap.store) kept(() => { drawStore(); drawMats(); });   // short numbers go by width and 글자 %
+      if (!editing) drawAsks();
       fitTab(); placeBubble();
     }
   } else if (d.type === 'width') {

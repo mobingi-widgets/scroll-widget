@@ -42,7 +42,7 @@ def check(what, cond, extra=""):
 
 KEY = "1030|궁수"
 WEEK = "2026-11-26"
-SWORD, CRES, PARTS = "론 엣지소드S", "크레센트 엣지소드", "마법 유탄 부품"
+SWORD, CRES, PARTS, KIT = "론 엣지소드S", "크레센트 엣지소드", "마법 유탄 부품", "전문 캠프파이어 키트"
 SMITH, HANDI = "대장 기술", "핸디크래프트"
 RECIPES = {SWORD: {"kind": "craft", "per": 1, "ingredients": [("강철괴", 5), ("가죽", 2)]},
            CRES: {"kind": "craft", "per": 1, "ingredients": [("강철괴", 4)]},
@@ -50,7 +50,7 @@ RECIPES = {SWORD: {"kind": "craft", "per": 1, "ingredients": [("강철괴", 5), 
 
 
 def record(reported=None):
-    items = {i: {"bought": 3, "used": 3, "reported": (reported or {}).get(i, 0), "bag": 0} for i in (SWORD, CRES, PARTS)}
+    items = {i: {"bought": 3, "used": 3, "reported": (reported or {}).get(i, 0), "bag": 0} for i in (SWORD, CRES, PARTS, KIT)}
     return {"version": 2, "week": WEEK, "goals": {}, "chars_target": 1, "quests_per_item": None, "current": KEY,
             "chars": {KEY: {"name": "시험", "fp": {"weight": 1030, "job": "궁수", "combat": 1}, "provisional": False,
                             "candidates": [], "items": items}}}
@@ -89,10 +89,10 @@ class Reads:
         return dict(self.stock)
 
 
-def run(steps, rec=None, tally=TALLY1):
+def run(steps, rec=None, tally=TALLY1, start=None):
     """steps: (t, skills, stock_now, day, key, stock_at) - the looks; -> events of each look, reads made"""
     ac = autocheck.AutoCheck()
-    out, before, reads = [], dict(STOCK), 0
+    out, before, reads = [], dict(start or STOCK), 0
     for t, skills, now, day, key, stock_at in steps:
         rs = Reads(now)
         ev, read = ac.look(t, day, key, skills, rec or record(), {}, tally, RECIPES, 3, before, stock_at, rs)
@@ -165,6 +165,25 @@ check("...the next rise is judged against the read made then (10 -> 10: no secon
 ev = run_fast([(100, sk(), STOCK, 90, STOCK), (110, sk(), STOCK, 105, STOCK),
                (120, sk(smith=(30, 2200, 10000)), {**STOCK, "강철괴": 70}, 114, {**STOCK, "강철괴": 70})])
 check("...a craft (materials went, read at once) is still not a report", ev[2] == [], json.dumps(ev, ensure_ascii=False))
+
+# two reports on one skill at once (user 2026-11-29: 키트 + 유탄 부품, both 핸디크래프트 - the rise is the sum)
+BOTH = {**STOCK, PARTS: 40, KIT: 18}
+ev = run([(100, sk(), BOTH, D, KEY, 90), (110, sk(handi=(30, 3000, 10000)), {**BOTH, PARTS: 10, KIT: 9}, D, KEY, 105)], start=BOTH)
+check("키트 (9 went) + 유탄 부품 (30 went), 핸디크래프트 +2,000 (both rewards) -> both reported, each its own",
+      sorted(e["item"] for e in ev[0][1]) == sorted([PARTS, KIT]) and all(e["type"] == "auto-report" for e in ev[0][1]), json.dumps(ev[0], ensure_ascii=False))
+ev = run([(100, sk(), BOTH, D, KEY, 90), (110, sk(handi=(30, 3000, 10000)), {**BOTH, PARTS: 10}, D, KEY, 105)], start=BOTH)
+check("...only 유탄 부품 went, the rise worth both (키트 still held, not grown) -> asked (유탄 + 키트 as a set)",
+      len(ev[0][1]) == 1 and ev[0][1][0]["type"] == "auto-ask" and sorted(ev[0][1][0]["sets"][0]) == sorted([PARTS, KIT]), json.dumps(ev[0], ensure_ascii=False))
+ev = run([(100, sk(), BOTH, D, KEY, 90), (110, sk(handi=(30, 5000, 10000)), {**BOTH, PARTS: 10, KIT: 9}, D, KEY, 105)], start=BOTH)
+check("...a rise past both rewards together (+4,000) -> nothing", ev[0][1] == [], json.dumps(ev[0], ensure_ascii=False))
+ev = run([(100, sk(), BOTH, D, KEY, 90), (110, sk(handi=(30, 2071, 10000)), {**BOTH, PARTS: 10}, D, KEY, 105)], start=BOTH)
+check("...one reward's rise (+1,071) with 유탄 부품 gone -> 유탄 부품 alone (키트 held is not asked about)",
+      [e["item"] for e in ev[0][1] if e["type"] == "auto-report"] == [PARTS], json.dumps(ev[0], ensure_ascii=False))
+ev = run([(100, sk(), STOCK, D, KEY, 90), (110, sk(smith=(30, 3700, 10000)), STOCK, D, KEY, 105)], tally=TALLY2)
+check("two pieces of gear on one skill (대장 +2,700 = both rewards, materials untouched) -> both reported",
+      sorted(e["item"] for e in ev[0][1] if e["type"] == "auto-report") == sorted([SWORD, CRES]), json.dumps(ev[0], ensure_ascii=False))
+ev = run([(100, sk(), {**STOCK, PARTS: 0, KIT: 18}, D, KEY, 90), (110, sk(handi=(30, 2000, 10000)), {**STOCK, PARTS: 0, KIT: 18}, D, KEY, 105)], start={**STOCK, PARTS: 0, KIT: 18})
+check("...키트 held, nothing went (maybe alone) -> nothing (no evidence at all)", ev[0][1] == [], json.dumps(ev[0], ensure_ascii=False))
 
 # ---------------------------------------------------------------- the record, undo
 rec = record()

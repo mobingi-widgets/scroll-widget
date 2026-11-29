@@ -478,6 +478,32 @@ def remember_holdings(record, key, stock, account, recipes):
     return True
 
 
+def mark_cut(rows_out, unbought):
+    """What the auction switches took out of a netted ledger (both 재료 tabs): unbought() = the same netting without
+    them. Each row gets cut (its need taken away), cut_by (which bought material it sits under), zero (no need left
+    because of it - such rows are kept, appended, so the page lists them last, greyed)."""
+    for r in rows_out:
+        r["cut"], r["cut_by"], r["zero"] = 0, None, False
+    if STORE["bought"]:
+        under = {}
+        for b in sorted(STORE["bought"]):
+            for m in ledger.order_down([b])[0]:
+                if m != b:
+                    under.setdefault(m, b)
+        mine_rows = {r["name"]: r for r in rows_out}
+        for f in unbought():
+            r = mine_rows.get(f["name"])
+            if r is None:                              # gone altogether: kept as a zero row
+                r = {**f, "need": 0, "need_main": 0, "need_alt": 0, "direct": 0, "from_parents": {}, "short": 0,
+                     "move": 0, "alter_runs": 0, "alter_secs": 0, "unsure": False, "bought": False}
+                rows_out.append(r)
+            r["cut"] = max(f["need"] - r["need"], 0)
+            r["cut_by"] = under.get(f["name"]) if r["cut"] else None
+    for r in rows_out:
+        r["zero"] = r["need"] == 0 and r["cut"] > 0
+    return rows_out
+
+
 def all_materials(record, key, recipes, stock, account, works=None, places=None):
     """Every character's remaining quests, netted top down (ledger.demand + ledger.net).
 
@@ -500,27 +526,7 @@ def all_materials(record, key, recipes, stock, account, works=None, places=None)
     main_known = main_live or bool(mc.get("holdings_at"))
     incoming = (works if main_live and works is not None else dict(mc.get("incoming") or {}))
     rows_out = ledger.net(d["main"], d["alt"], main_own, account, incoming, d["users"], main_known, bought=STORE["bought"])
-    for r in rows_out:
-        r["cut"], r["cut_by"], r["zero"] = 0, None, False
-    if STORE["bought"]:
-        # what the auction took out: the same netting without it, row by row
-        free = ledger.net(d["main"], d["alt"], main_own, account, incoming, d["users"], main_known)
-        under = {}
-        for b in sorted(STORE["bought"]):
-            for m in ledger.order_down([b])[0]:
-                if m != b:
-                    under.setdefault(m, b)
-        mine_rows = {r["name"]: r for r in rows_out}
-        for f in free:
-            r = mine_rows.get(f["name"])
-            if r is None:                              # gone altogether: kept as a zero row
-                r = {**f, "need": 0, "need_main": 0, "need_alt": 0, "direct": 0, "from_parents": {}, "short": 0,
-                     "move": 0, "alter_runs": 0, "alter_secs": 0, "unsure": False, "bought": False}
-                rows_out.append(r)
-            r["cut"] = max(f["need"] - r["need"], 0)
-            r["cut_by"] = under.get(f["name"]) if r["cut"] else None
-    for r in rows_out:
-        r["zero"] = r["need"] == 0 and r["cut"] > 0
+    mark_cut(rows_out, lambda: ledger.net(d["main"], d["alt"], main_own, account, incoming, d["users"], main_known))
     pl = places or {}
     inv, own = pl.get("inventory") or {}, pl.get("character_storage") or {}
     for r in rows_out:
@@ -773,10 +779,12 @@ def build(record, key, recipes, stock, scrolls, quests, skills, tracker, account
     # everything it needs is on its side, supplied by its bag + storage + account
     # storage + its altering queue.
     account = account or {}
-    shared_mats = net_ledger({n: v["need"] for n, v in ledger.items() if v["need"] > 0}, {},
-                             {n: stock.get(n, 0) - account.get(n, 0) for n in relevant(recipes)},
-                             account, (char or {}).get("incoming") or {},
-                             {n: set(v["users"]) for n, v in ledger.items()})
+    direct = {n: v["need"] for n, v in ledger.items() if v["need"] > 0}
+    own = {n: stock.get(n, 0) - account.get(n, 0) for n in relevant(recipes)}
+    users = {n: set(v["users"]) for n, v in ledger.items()}
+    incoming = (char or {}).get("incoming") or {}
+    shared_mats = net_ledger(direct, {}, own, account, incoming, users)
+    mark_cut(shared_mats, lambda: ledger.net(direct, {}, own, account, incoming, users))     # (as the 계정 재료 tab)
     for m in shared_mats:
         m["have"] = m["main"] + m["account"]   # the old column, for the page's 접속 캐릭 table
 

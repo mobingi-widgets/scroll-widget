@@ -255,16 +255,16 @@ app.whenReady().then(async () => {
     ipcMain.on('cmd', (_e, obj) => cmds.push(obj));
     ov.webContents.send('feed', { type: 'auto-report', id: 4242, item: first, kind: 'gear', rise: 1407, char: 'x' });
     await wait(150);
-    t.check('auto check: a line "<item> 보고 ✓" with 되돌리기', await ojs(`document.getElementById('banners').textContent.includes(${JSON.stringify(`${first} 보고 ✓`)}) && [...document.querySelectorAll('#banners button')].some((b) => b.textContent === '되돌리기')`));
+    t.check('auto check: a line "<item> ✓" with 되돌리기 (one line - autoband.page.js)', await ojs(`document.getElementById('banners').textContent.includes(${JSON.stringify(`${first}✓`)}) && [...document.querySelectorAll('#banners button')].some((b) => b.textContent === '되돌리기')`));
     await ojs("[...document.querySelectorAll('#banners button')].find((b) => b.textContent === '되돌리기').click()");
     await wait(150);
-    t.check('...되돌리기 -> auto-undo with its id; the line goes', cmds.some((c) => c.cmd === 'auto-undo' && c.id === 4242) && !(await ojs("document.getElementById('banners').textContent.includes('보고 ✓')")), JSON.stringify(cmds));
+    t.check('...되돌리기 -> auto-undo with its id; the line goes', cmds.some((c) => c.cmd === 'auto-undo' && c.id === 4242) && !(await ojs(`document.getElementById('banners').textContent.includes(${JSON.stringify(first)})`)), JSON.stringify(cmds));
     ov.webContents.send('feed', { type: 'auto-ask', skill: '대장 기술', items: ['론 엣지소드S', '크레센트 엣지소드'], rise: 1300 });
     await wait(150);
-    t.check('auto check, two fit: "대장 기술 보고?" with a button per item', await ojs("document.getElementById('banners').textContent.includes('대장 기술 보고?') && [...document.querySelectorAll('#banners button')].filter((b) => /엣지소드/.test(b.textContent)).length === 2"));
+    t.check('auto check, two fit: "어느 쪽?" with a button per item', await ojs("document.getElementById('banners').textContent.includes('어느 쪽?') && [...document.querySelectorAll('#banners button')].filter((b) => /엣지소드/.test(b.textContent)).length === 2"));
     await ojs("[...document.querySelectorAll('#banners button')].find((b) => b.textContent === '크레센트 엣지소드').click()");
     await wait(150);
-    t.check('...a pick -> report +1 for it; the line goes', cmds.some((c) => c.cmd === 'report' && c.item === '크레센트 엣지소드' && c.delta === 1) && !(await ojs("document.getElementById('banners').textContent.includes('보고?')")));
+    t.check('...a pick -> report +1 for it; the line goes', cmds.some((c) => c.cmd === 'report' && c.item === '크레센트 엣지소드' && c.delta === 1) && !(await ojs("document.getElementById('banners').textContent.includes('어느 쪽?')")));
   } catch (e) {
     t.fail('exception', e);
   }

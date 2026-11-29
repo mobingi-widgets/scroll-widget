@@ -26,6 +26,7 @@ Every automatic check is written like a hand fix: the record's count (✎ by "�
 from __future__ import annotations
 
 import copy
+import itertools
 import json
 import time
 
@@ -124,34 +125,51 @@ class AutoCheck:
             rise = skill_rise(base["skills"].get(name) or {}, row)
             if not rise or rise <= 0:
                 continue
-            fits = []
-            for item, kind in ready.items():
-                if catalog.skill(item) != name:
-                    continue
-                lo, hi = catalog.report_exp(item)
-                if LOW * lo <= rise <= HIGH * hi:
-                    fits.append(item)
-            if not fits:
+            # what could have been reported at once on this skill (user 2026-11-29: 키트 + 유탄 부품 handed in together,
+            # both 핸디크래프트 - the rise is the two rewards added): every ready item of the skill
+            cands = [i for i in ready if catalog.skill(i) == name]
+            if not cands:
                 continue
+            ranges = {i: catalog.report_exp(i) for i in cands}
+            if rise < LOW * min(lo for lo, _ in ranges.values()) or rise > HIGH * sum(hi for _, hi in ranges.values()):
+                continue                    # below the smallest reward, or above all of them together: not judged
             if now is None:
                 now = read_stock()
-            sure = []
             gear_mats = set()
-            for item, kind in ready.items():
-                if kind == "gear" and catalog.skill(item) == name:
+            for item in cands:
+                if ready[item] == "gear":
                     gear_mats |= {n for n, q in ((recipes.get(item) or {}).get("ingredients") or []) if q}
-            for item in fits:
+            gear_ok = all(now.get(m, 0) >= stock_before.get(m, 0) for m in gear_mats)   # EXP without materials going: not a craft
+            proved, possible, maybe = [], [], []
+            for item in cands:
                 goal = orders.goal_of(record, item, quests)
                 if ready[item] == "consumable":
                     fall = stock_before.get(item, 0) - now.get(item, 0)
                     if stock_before.get(item, 0) >= goal and goal <= fall < 2 * goal:
-                        sure.append(item)
-                elif all(now.get(m, 0) >= stock_before.get(m, 0) for m in gear_mats):
-                    sure.append(item)               # EXP without materials going: not a craft
-            if len(sure) == 1:
-                events.append({"type": "auto-report", "item": sure[0], "kind": ready[sure[0]], "skill": name, "rise": round(rise)})
-            elif len(sure) > 1:
-                events.append({"type": "auto-ask", "skill": name, "items": sure, "rise": round(rise)})
+                        proved.append(item)             # its count went: handed in
+                    elif fall >= 0:
+                        maybe.append(item)              # not seen to go (nor to grow - not crafted): only with others, asked
+                elif gear_ok:
+                    possible.append(item)
+            # the sets the rise fits: every consumable seen to go is in it, the rewards add up to the rise; a set of
+            # maybes alone is no evidence at all (nothing)
+            pool = proved + possible + maybe
+            fits = []
+            for k in range(1, len(pool) + 1):
+                for sub in itertools.combinations(pool, k):
+                    if not set(proved) <= set(sub) or all(i in maybe for i in sub):
+                        continue
+                    lo = sum(ranges[i][0] for i in sub)
+                    hi = sum(ranges[i][1] for i in sub)
+                    if LOW * lo <= rise <= HIGH * hi:
+                        fits.append(list(sub))
+            if len(fits) == 1 and not any(i in maybe for i in fits[0]):
+                for item in fits[0]:             # one way it adds up: each is its own report (each its own 되돌리기)
+                    events.append({"type": "auto-report", "item": item, "kind": ready[item], "skill": name, "rise": round(rise),
+                                   "with": [x for x in fits[0] if x != item]})
+            elif fits:                           # more than one way, or a maybe in it: asked
+                items = [i for i in pool if any(i in f for f in fits)]
+                events.append({"type": "auto-ask", "skill": name, "items": items, "sets": fits, "rise": round(rise)})
         if now is not None:                                  # the next look's baseline: this read (after what was judged)
             self.base["stock"], self.base["stock_at"] = copy.deepcopy(now), t
         return events, now

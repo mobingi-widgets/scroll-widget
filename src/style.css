@@ -119,6 +119,14 @@ body[data-mode="account"] #ptabs button:not([data-modes~="account"]) { display: 
 
 /* "did you report?" prompt, in-band */
 .ask { margin-top: 4px; font-size: calc(var(--text) * 11px); color: var(--yellow); white-space: normal; }
+/* 자동 체크's lines (user 2026-11-29): one line each - the badge (and an "어느 쪽?" choice) shrinks and ends in ...,
+   the buttons keep their size and sit at the right end (.push) */
+.ask.line { display: flex; align-items: center; gap: 3px; white-space: nowrap; }
+.ask.line .grow { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: block; }
+.ask.line .fixed { flex: none; }
+.ask.line .push { margin-left: auto; }
+.ask.line .okmark { color: var(--green); }
+.ask.line .askq { color: var(--yellow); }
 .btn {
   border: 0; border-radius: 8px; padding: 0 7px; margin-left: 4px; cursor: pointer;
   font: inherit; font-size: calc(var(--text) * 11px); color: var(--white); background: rgba(255,255,255,.16);
