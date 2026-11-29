@@ -84,9 +84,11 @@ app.whenReady().then(async () => {
     await wait(800);
     const long = await js(wc, `(() => { const l = document.getElementById('list'); const b = document.getElementById('row').getBoundingClientRect();
       return { rows: document.querySelectorAll('.e').length, scrolls: l.scrollHeight > l.clientHeight + 1, buttonsIn: b.bottom <= innerHeight }; })()`);
+    // (the card, not the window: the window has the shadow's transparent margin round it - cardwin.js)
     const area = screen.getDisplayMatching(w.getBounds()).workArea;
+    const card = require(path.join(SHARED, 'cardwin.js')).toCard(w.getBounds(), 1);
     t.check('a long list (153): the card within the screen, the list scrolls, the buttons in view', long.rows === 153 && long.scrolls && long.buttonsIn
-      && w.getBounds().height <= area.height, JSON.stringify(long));
+      && card.y >= area.y && card.y + card.height <= area.y + area.height, JSON.stringify({ long, card, area }));
     js(wc, "window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))");
     await wait(400);
     t.check('Esc closes it', ui.window() === null && ui.keepTop() === false);
