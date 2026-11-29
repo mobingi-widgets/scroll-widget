@@ -76,7 +76,7 @@ app.whenReady().then(async () => {
     t.check('the character mode\'s tabs: 품목 · 재료 · 창고 · 기록', (await js("[...document.querySelectorAll('#ptabs button')].filter((b) => getComputedStyle(b).display !== 'none').map((b) => b.textContent.replace(/\\s/g, ''))")).join(',') === '품목,재료,창고,기록');
     await js("window.__setExpanded(true); document.querySelector('[data-tab=store]').click()");
     await wait(300);
-    t.check('a red dot on the tab (a red row)', await js("document.querySelector('[data-tab=store]').classList.contains('dotted') && !!document.querySelector('[data-tab=store] .rdot')"));
+    t.check('a red dot on the tab (a red row)', await js("document.querySelector('[data-tab=store]').classList.contains('dotted') && getComputedStyle(document.querySelector('[data-tab=store]'), '::after').position === 'absolute'"));
     t.check('the table: 재료 · 인벤 · 창고 · 계정 (no 비축 column)', JSON.stringify(await js("[...document.querySelectorAll('#tab-store th')].map((e) => e.textContent)")) === '["재료","인벤","창고","계정"]');
     let by = await read();
     const names = Object.keys(by);
@@ -136,7 +136,7 @@ app.whenReady().then(async () => {
     await show(V.blue);
     by = await read();
     t.check('only a blue row: the row has it, the tab none', by['강철괴'].dot === 'blue'
-      && await js("!document.querySelector('[data-tab=store]').classList.contains('dotted') && !document.querySelector('[data-tab=store] .rdot')"));
+      && await js("!document.querySelector('[data-tab=store]').classList.contains('dotted') && getComputedStyle(document.querySelector('[data-tab=store]'), '::after').content === 'none'"));
     await shot('store-blue');
   } catch (e) {
     t.fail('exception', e);

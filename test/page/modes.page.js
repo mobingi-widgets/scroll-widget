@@ -61,11 +61,25 @@ app.whenReady().then(async () => {
     await js("document.querySelector('[data-tab=store]').click()");
     await wait(150);
     await shot('char-open-store');
+    // a head-level dot, one form (user 2026-11-29): every dotted button's dot is its ::after in the top-right corner -
+    // nothing before the label, no element inside it (the label's width and place never change)
+    const dotForm = () => js(`[...document.querySelectorAll('.head .pill, #ptabs button')].filter((b) => b.classList.contains('dotted') && getComputedStyle(b).display !== 'none').map((b) => {
+      const a = getComputedStyle(b, '::after'), bf = getComputedStyle(b, '::before'), r = b.getBoundingClientRect();
+      return { b: b.id || b.dataset.tab, corner: a.position === 'absolute' && a.top === '2px' && a.right === '2px' && a.width === '6px',
+        before: bf.content !== 'none' && bf.content !== 'normal', inside: !!b.querySelector('.rdot'), cut: b.scrollWidth > b.clientWidth + 1 };
+    })`);
+    const df1 = await dotForm();
+    t.check('character mode open: the 창고 tab\'s dot in its top-right corner, the label whole', df1.length === 1 && df1[0].b === 'store'
+      && df1.every((d) => d.corner && !d.before && !d.inside && !d.cut), JSON.stringify(df1));
     await js("document.getElementById('toggle').click()");
     await wait(200);
     s = await state();
     t.check('계정 -> switches, open (품목 · 캐릭 · 재료 · 스킬 · 기록); the character\'s dot back on the name', s.open && s.mode === 'account'
       && (await visibleTabs()) === '품목,캐릭,재료,스킬,기록' && s.nameDot && s.tab === 'grid', `${JSON.stringify(s)} ${await visibleTabs()}`);
+    const df2 = await dotForm();
+    t.check('...the name\'s dot: the same corner form (not before the name)', df2.length === 1 && df2[0].b === 'charpill'
+      && df2.every((d) => d.corner && !d.before && !d.inside), JSON.stringify(df2));
+    await shot('head-dots-account');
     const grid = await js("[...document.querySelectorAll('#tab-grid tr')].map((tr) => [...tr.cells].map((c) => c.textContent))");
     t.check(`계정's 품목: ${items.length} items x ${chars.length} characters + one not seen (?)`, grid.length === items.length + 1 && grid[0].length === chars.length + 2 && grid[1][grid[1].length - 1] === '?', JSON.stringify(grid.slice(0, 3)));
     t.check('...✓ where reported, 1 where a quest is left', grid.slice(1).every((row) => row.slice(1, -1).every((v) => v === '✓' || v === '1')) && grid.slice(1).some((row) => row.includes('1')) && grid.slice(1).some((row) => row.includes('✓')));

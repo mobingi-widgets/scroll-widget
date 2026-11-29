@@ -1095,8 +1095,7 @@ function drawStore() {
   const tabBtn = document.querySelector('#ptabs button[data-tab="store"]');
   if (tabBtn) {
     // the tab's dot: an inline dot after its label (a positioned ::after squashed the button's label - 2026-11-29)
-    tabBtn.classList.toggle('dotted', !!(S && S.dot));     // (not 'rdot': that is the dot's own class)
-    tabBtn.replaceChildren('창고', ...(S && S.dot ? [span('rdot tabdot')] : []));
+    tabBtn.classList.toggle('dotted', !!(S && S.dot));     // the head-level dot: the button's corner (style.css)
     modeDots();
     tabBtn.title = S && S.dot ? '창고 — 계정 창고로 옮길 수 있는 재료가 가방·캐릭터 창고에 있음' : '창고 — 인벤 · 캐릭터 창고 · 계정 창고 · 비축율';
   }

@@ -78,7 +78,13 @@ body.wbar-right #wlabel { right: 14px; }
    open mode's tabs show. */
 .pill.mode { cursor: pointer; }
 body.expanded .pill.mode.on { box-shadow: inset 0 -2px 0 rgba(255,255,255,.85); }
-.pill.mode.dotted::before { content: ''; display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: var(--red); margin-right: 4px; vertical-align: 1px; }
+/* a head-level red dot (a mode button, a tab - user 2026-11-29: one form): the button's top-right corner, no width
+   taken (a label never cut or shifted by it); the ☰'s update dot sits the same way (green) */
+.pill.mode, .ptabs button { position: relative; }
+.pill.mode.dotted::after, .ptabs button.dotted::after {
+  content: ''; position: absolute; top: 2px; right: 2px; width: 6px; height: 6px; border-radius: 50%;
+  background: var(--red); box-shadow: 0 0 0 1px rgba(0,0,0,.6); pointer-events: none;
+}
 body[data-mode="char"] #ptabs button:not([data-modes~="char"]),
 body[data-mode="account"] #ptabs button:not([data-modes~="account"]) { display: none; }
 
@@ -198,8 +204,6 @@ td.r, th.r { text-align: right; font-variant-numeric: tabular-nums; }
 .chip.teal { background: var(--teal); cursor: pointer; }
 .chip.off  { color: var(--dim); background: rgba(255,255,255,.06); cursor: pointer; }
 .rdot { display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: var(--red); margin-right: 3px; vertical-align: 1px; }
-.ptabs button { position: relative; }
-.rdot.tabdot { position: absolute; top: 2px; right: 3px; margin: 0; }   /* on the 창고 tab: its corner, no width taken (the label never cut by it) */
 tr.quiet td { opacity: .45; }
 /* 계정 mode's 품목 grid: an item per row, a character per column - reported (✓) greyed, what is left stands out */
 #tab-grid table tr > :first-child { width: 100%; max-width: 0; overflow: hidden; text-overflow: ellipsis; }
