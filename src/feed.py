@@ -709,7 +709,7 @@ def build(record, key, recipes, stock, scrolls, quests, skills, tracker, account
     # Until the user confirms which, plan on 3 and let the page mark the numbers with "?".
     Q, q_ok = ws.quests_per_item(record, PER_WEEK)
     items_out = []
-    ledger = {}
+    need_by = {}                   # material -> {need, have, users} (not "ledger": that is the module)
     for skill, items in SCROLLS.items():
         for item in items:
             rec = (char or {}).get("items", {}).get(item, {})
@@ -747,7 +747,7 @@ def build(record, key, recipes, stock, scrolls, quests, skills, tracker, account
                         ratio = min(ratio, have / need)
                     if req * one:
                         possible.append(have // (req * one))
-                    led = ledger.setdefault(name, {"need": 0, "have": have, "users": []})
+                    led = need_by.setdefault(name, {"need": 0, "have": have, "users": []})
                     led["need"] += need
                     if need:
                         led["users"].append(item)
@@ -779,9 +779,9 @@ def build(record, key, recipes, stock, scrolls, quests, skills, tracker, account
     # everything it needs is on its side, supplied by its bag + storage + account
     # storage + its altering queue.
     account = account or {}
-    direct = {n: v["need"] for n, v in ledger.items() if v["need"] > 0}
+    direct = {n: v["need"] for n, v in need_by.items() if v["need"] > 0}
     own = {n: stock.get(n, 0) - account.get(n, 0) for n in relevant(recipes)}
-    users = {n: set(v["users"]) for n, v in ledger.items()}
+    users = {n: set(v["users"]) for n, v in need_by.items()}
     incoming = (char or {}).get("incoming") or {}
     shared_mats = net_ledger(direct, {}, own, account, incoming, users)
     mark_cut(shared_mats, lambda: ledger.net(direct, {}, own, account, incoming, users))     # (as the 계정 재료 tab)

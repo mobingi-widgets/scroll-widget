@@ -101,6 +101,20 @@ cat_order = list(feed.CAT["items"])
 check("...inside a town: the catalog's order", all([i["item"] for i in none["items"] if i["town"] == t] == [x for x in cat_order if feed.TOWN[x] == t] for t in order))
 check("...the towns line keeps the walking route (티르코네일 first)", feed.ROUTE[0] == "티르코네일")
 
+# build() with an auction switch on: the character's 재료 rows go through mark_cut's netting again without it
+# (2026-11-30: a local "ledger" dict hid the ledger module there - the feed died on every snapshot; no test took it)
+for bought in ({"합금강괴"}, {"강철괴"}, set()):
+    feed.STORE["bought"] = set(bought)
+    try:
+        b = feed.build(record(), KEY, RECIPES, STOCK, {}, {}, {}, tr, {}, {"week": WEEK, "chars": {}})
+        sm = b["shared_materials"]
+        good = isinstance(sm, list) and all("cut" in r and "zero" in r for r in sm)
+        err = ""
+    except Exception as exc:          # noqa: BLE001 - what the feed died of
+        good, err = False, repr(exc)
+    check(f"build() with {sorted(bought) or 'no'} bought at the auction: the character's rows marked (cut / zero), no error", good, err)
+feed.STORE["bought"] = set()
+
 # the characters in a fixed order (user 2026-11-29): first seen first - the one logged in is not lifted to the top
 rc = record()
 rc["chars"][KEY]["first_seen"] = "2026-11-20 10:00:00"
