@@ -36,12 +36,25 @@ function piece(src, name) {
   m = new RegExp(`\\n(const|let) ${name} = `).exec(src);
   if (!m) throw new Error(`not found: ${name}`);
   let depth = 0;                       // to the statement's end: the first ';' at depth 0 after it
+  // (comments, strings and regex literals are stepped over: a quote in a comment or a bracket in /\s*\(.*$/ must not
+  // count - 2026-11-29, a const holding a regex ran on to the file's end and then never stopped; every scan is bounded)
   for (let i = m.index + 1; i < src.length; i++) {
     const c = src[i];
+    if (c === '/' && src[i + 1] === '/') { while (i < src.length && src[i] !== '\n') i++; continue; }
+    if (c === '/' && src[i + 1] === '*') { const e = src.indexOf('*/', i + 2); i = e < 0 ? src.length : e + 1; continue; }
+    if (c === '/' && /[=(,:!&|?{};]\s*$/.test(src.slice(Math.max(0, i - 40), i))) {   // a regex literal
+      let cls = false;
+      for (i++; i < src.length && src[i] !== '\n' && (src[i] !== '/' || cls); i++) {
+        if (src[i] === '\\') i++;
+        else if (src[i] === '[') cls = true;
+        else if (src[i] === ']') cls = false;
+      }
+      continue;
+    }
     if ('([{'.includes(c)) depth++;
     else if (')]}'.includes(c)) depth--;
     else if (c === ';' && depth === 0) return src.slice(m.index + 1, i + 1);
-    else if (c === '`' || c === '"' || c === "'") { for (i++; src[i] !== c; i++) if (src[i] === '\\') i++; }
+    else if (c === '`' || c === '"' || c === "'") { for (i++; i < src.length && src[i] !== c; i++) if (src[i] === '\\') i++; }
   }
   throw new Error(`no end: ${name}`);
 }
