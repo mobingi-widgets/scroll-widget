@@ -22,10 +22,12 @@ const WIDTH = 380;                     // DIP at the reference game height; zoom
 const DEFAULTS = { on: true, pos: 'top', min: 'info' };
 
 // create({ title, source, settings: () => cfg.toast, save: (patch) => void,
-//          gameRect: () => DIP rect | null, gameVisible: () => bool, zoom: () => number, always?, onLog?(id) })
+//          gameRect: () => DIP rect | null, gameVisible: () => bool, zoom: () => number, always?, onLog?(id), under?() })
 //   a notice with log: <applog entry id> shows 🪶 and, clicked, calls onLog(id) (the program opens 앱 로그 there)
 //   source = who the "collected while away" summary is from (the program's short name)
 //   always = show without a game window too (screenshots)
+//   under = called right after the toast window goes to the top: the program puts its dialogs back above it
+//     (user 2026-11-30: dialogs > toasts > the overlay - a confirm card under a toast read wrong)
 function create(o) {
   let win = null;
   let ready = false;
@@ -113,6 +115,7 @@ function create(o) {
       win.setOpacity(1);
       win.setAlwaysOnTop(true, 'screen-saver');
       win.moveTop();
+      if (o.under) o.under();
     } else if (win.isVisible()) {
       win.setOpacity(0);
       win.setIgnoreMouseEvents(true, { forward: true });
