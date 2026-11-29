@@ -138,6 +138,34 @@ check("...a rise judged against a stock read from before the chain -> not judged
 e3, _ = ac.look(420, D, KEY, sk(smith=(30, 5221, 10000)), record(), {}, TALLY1, RECIPES, 3, STOCK, 405, Reads(STOCK))
 check("...with a stock read inside the chain -> judged again", len(e3) == 1 and e3[0]["item"] == SWORD)
 
+# the feed's weight watch (stockfast) reads the stock again as soon as a report lightens the bag: by the look that
+# sees the EXP rise, the feed's latest stock is already after the report (2026-11-29: 유탄 부품 missed, the gear
+# handed in with it caught). The look judges against the stock it knew at the look before.
+def run_fast(steps, tally=TALLY1):
+    """steps: (t, skills, feed_stock, feed_stock_at, stock_now) - what the feed's cache holds at each look"""
+    ac = autocheck.AutoCheck()
+    out = []
+    for t, skills, cached, cached_at, now in steps:
+        ev, _ = ac.look(t, D, KEY, skills, record(), {}, tally, RECIPES, 3, cached, cached_at, Reads(now))
+        out.append(ev)
+    return out
+AFTER = {**STOCK, PARTS: 10}
+ev = run_fast([(100, sk(), STOCK, 90, STOCK), (110, sk(), STOCK, 105, STOCK),
+               (120, sk(handi=(30, 2071, 10000)), AFTER, 114, AFTER)])
+check("stockfast: the cache already after the report (40 -> 10 read at 114) -> 유탄 부품 still reported (against the look before)",
+      len(ev[2]) == 1 and ev[2][0]["item"] == PARTS and ev[2][0]["kind"] == "consumable", json.dumps(ev, ensure_ascii=False))
+ev = run_fast([(100, sk(), STOCK, 90, STOCK), (110, sk(), STOCK, 105, STOCK),
+               (120, sk(smith=(30, 2407, 10000), handi=(30, 2071, 10000)), AFTER, 114, AFTER)])
+check("...유탄 부품 and a piece of gear at once (two skills) -> both reported",
+      sorted(e["item"] for e in ev[2]) == sorted([PARTS, SWORD]), json.dumps(ev, ensure_ascii=False))
+ev = run_fast([(100, sk(), STOCK, 90, STOCK), (110, sk(), STOCK, 105, STOCK),
+               (120, sk(handi=(30, 2071, 10000)), AFTER, 114, AFTER),
+               (130, sk(handi=(30, 3142, 10000)), {**AFTER, PARTS: 10}, 114, {**AFTER, PARTS: 10})])
+check("...the next rise is judged against the read made then (10 -> 10: no second report)", ev[3] == [], json.dumps(ev, ensure_ascii=False))
+ev = run_fast([(100, sk(), STOCK, 90, STOCK), (110, sk(), STOCK, 105, STOCK),
+               (120, sk(smith=(30, 2200, 10000)), {**STOCK, "강철괴": 70}, 114, {**STOCK, "강철괴": 70})])
+check("...a craft (materials went, read at once) is still not a report", ev[2] == [], json.dumps(ev, ensure_ascii=False))
+
 # ---------------------------------------------------------------- the record, undo
 rec = record()
 eid = autocheck.record_report(rec, KEY, SWORD, 1407)

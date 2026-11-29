@@ -101,11 +101,19 @@ class AutoCheck:
     def look(self, t, day, key, skills, record, quests, tally, recipes, per_week, stock_before, stock_at, read_stock):
         """One look: skills = {name: LivingSkills row} now; stock_before = the last stock read (bag + storages, the
         same character), made at stock_at; read_stock() reads it now (only when a rise is worth judging).
-        -> (events, the stock read now or None)"""
-        base, self.base = self.base, {"key": key, "day": day, "t": t, "skills": copy.deepcopy(skills)}
+        -> (events, the stock read now or None)
+        The stock judged against is the one known at the look before - the same moment as the EXP baseline - not the
+        feed's latest: the feed reads the stock again as soon as a report lightens the bag (5 s weight watch), so its
+        latest is already after the report, and a consumable's fall would read 0 (2026-11-29: 유탄 부품 missed while two
+        pieces of gear handed in with it were caught)."""
+        base, self.base = self.base, {"key": key, "day": day, "t": t, "skills": copy.deepcopy(skills),
+                                      "stock": copy.deepcopy(stock_before), "stock_at": stock_at}
         if not key or base is None or base["key"] != key or base["day"] != day or t - base["t"] > MAX_GAP:
             self.since = t
             return [], None
+        if base.get("stock") is not None and base.get("stock_at") is not None and self.since is not None \
+                and base["stock_at"] >= self.since:
+            stock_before, stock_at = base["stock"], base["stock_at"]
         if stock_at is None or self.since is None or stock_at < self.since:
             return [], None        # the stock to compare with is from before this chain: not judged
         ready = ready_items(record, key, quests, stock_before, tally, per_week)
@@ -144,6 +152,8 @@ class AutoCheck:
                 events.append({"type": "auto-report", "item": sure[0], "kind": ready[sure[0]], "skill": name, "rise": round(rise)})
             elif len(sure) > 1:
                 events.append({"type": "auto-ask", "skill": name, "items": sure, "rise": round(rise)})
+        if now is not None:                                  # the next look's baseline: this read (after what was judged)
+            self.base["stock"], self.base["stock_at"] = copy.deepcopy(now), t
         return events, now
 
 
