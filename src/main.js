@@ -10,6 +10,9 @@
 // - Everything that is not a number or a name lives in the ☰ menu: sync status,
 //   refresh, move, align, show mode, opacity, quit. When something is wrong the ☰
 //   turns into a red ⚠ (problems()).
+// The README demo puts nothing on the user's screen: every window offscreen, never shown, no tray icon
+// (src/shared/offscreen.js, user 2026-11-29) - before anything here or in src/shared takes BrowserWindow
+if (process.env.MOBINGI_WIDGET_DEMO) require('./shared/offscreen').install();
 const { app, BrowserWindow, ipcMain, screen, Tray, Menu, nativeImage, shell } = require('electron');
 const path = require('path');
 const fs = require('fs');
