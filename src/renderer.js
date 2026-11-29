@@ -803,7 +803,9 @@ function drawItems() {
     ic.title = skills[i.skill] ? skillTip(skills[i.skill]) : i.skill;
     row.append(ic);
     const name = span('name hit', i.item);
-    name.title = `${i.item}\n판매: ${i.town || '미기록'}\n클릭: 재료 보기`;
+    // where the count it holds comes from (user 2026-11-29: equipment never shows in the game's item list)
+    const from = { tracker: '트래커', stock: '가방·창고', crafted: '이번 주 제작 기록(위젯·에이전트·손 입력)' }[i.have_from];
+    name.title = `${i.item}\n판매: ${i.town || '미기록'}` + (from && i.count != null ? `\n보유 ${fmt(i.count)} — ${from}` : '') + '\n클릭: 재료 보기';
     name.onclick = () => {
       if (open.has(i.item)) open.delete(i.item); else open.add(i.item);
       saveJSON('open', [...open]);

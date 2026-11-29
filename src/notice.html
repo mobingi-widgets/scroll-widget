@@ -4,15 +4,51 @@
 <meta charset="utf-8">
 <meta name="notice-version" content="3">
 <meta name="notice-marked-from" content="2">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'sha256-6CcDgtFo8usCb7bPD7g0/LDl+9aaWHdNOQrEYw5W7tY='">
 <title>주간 납품 위젯 — 이용 안내</title>
 <link rel="stylesheet" href="notice.css">
+<!-- Keep these styles in the signed notice so older versions can show them before an update. -->
+<style>
+  main { word-break: keep-all; }
+  h1 { font-size: 21px; line-height: 1.35; }
+  .lead { margin: 4px 0 12px; }
+  .summary { margin: 0; padding: 2px 14px; border: 1px solid #354253; border-radius: 10px; background: #1b232e; }
+  .summary div { display: grid; grid-template-columns: 7.6em minmax(0, 1fr); gap: 10px; padding: 7px 0; }
+  .summary div + div { border-top: 1px solid #354253; }
+  .summary dt { color: #b9ddff; font-weight: 700; }
+  .summary dd { margin: 0; }
+  code { overflow-wrap: anywhere; }
+  @media (max-width: 370px) {
+    .summary div { grid-template-columns: 1fr; gap: 2px; }
+  }
+</style>
 </head>
 <body>
 <main>
-  <h1>주간 납품 위젯 — 이용 안내</h1>
-  <p class="lead">처음 실행할 때 한 번 보여 드립니다. 이 프로그램이 무엇을 하고, 무엇을 읽고, 무엇을 남기는지입니다.
-    동의해야 시작합니다. 나중에 ☰ → <b>이용 안내 보기</b>로 다시 볼 수 있습니다.</p>
+  <h1>위젯을 켜면</h1>
+  <p class="lead">이번 주 게시판 납품 진행을 게임 창 위에 띄웁니다.</p>
+  <dl class="summary">
+    <div data-since="3">
+      <dt>게임</dt>
+      <dd>게임의 공식 AI 커넥터(MM AI 에이전트)로 납품 진행·재료·생활 스킬·정령의 날개를 <b>조회</b>합니다. <b>게임 파일·메모리·통신에는 접근하지 않습니다.</b></dd>
+    </div>
+    <div data-since="3">
+      <dt>날개 소모 기능</dt>
+      <dd>같은 커넥터로 <b>제작</b>을 요청합니다. 처음 쓸 때 동의하고, 주문마다 확인 카드를 거칩니다. <b>호출당 정령의 날개 5.</b> 채집·개조는 하지 않습니다.</dd>
+    </div>
+    <div data-since="3">
+      <dt>자동 체크</dt>
+      <dd>보고할 품목이 있는 동안 10초마다 확인해 게시판 보고를 체크합니다. 위젯에서 되돌릴 수 있습니다.</dd>
+    </div>
+    <div data-since="3">
+      <dt>이 PC</dt>
+      <dd>주간 기록·설정·제작 수를 이 PC에만 저장합니다. <b>외부로 보내지 않습니다.</b></dd>
+    </div>
+    <div data-since="3">
+      <dt>외부 연결</dt>
+      <dd>새 버전 확인(GitHub)뿐입니다. 사용 통계나 추적 데이터를 보내지 않습니다.</dd>
+    </div>
+  </dl>
 
   <h2>비공식 프로그램</h2>
   <ul>
@@ -25,9 +61,10 @@
     <li data-since="3">게임 설정의 <b>"MM AI 에이전트"</b> 기능(이 PC의 <code>MabinogiMobile_CLI.exe</code>)으로 기본은 <b>조회만</b> 합니다:
       내 정보, 퀘스트, 아이템·재화, 개조 진행, 제작·개조 레시피. 30~60초 간격, 분당 약 8회입니다
       (보고할 수 있는 품목이 있는 동안은 내 정보만 10초마다 더 — 아래 보고 자동 체크).</li>
-    <li data-since="3">정령의 날개를 쓰는 명령은 프로그램 코드에서 <b>거부</b>합니다. 예외는 하나 — ☰ → <b>게임 내 지시</b>를 켜고 동의한 경우에만,
-      품목 행을 우클릭해 확인 카드에서 <b>확인</b>을 누른 <b>제작</b>을 실행합니다(제작 호출마다 정령의 날개 5, 캐릭터가 제작 시설로 이동).
-      처음엔 꺼져 있습니다. 채집·개조는 언제나 거부합니다.</li>
+    <li data-since="3">정령의 날개를 쓰는 명령은 프로그램 코드에서 <b>거부</b>합니다. 예외는 하나 — <b>정령의 날개 소모 기능</b>:
+      품목 행 우클릭의 <b>제작</b>을 처음 쓸 때 동의한 경우에만, 확인 카드에서 <b>확인</b>을 누른 제작을 게임의 공식 AI 커넥터로
+      요청합니다(제작 호출마다 정령의 날개 5, 캐릭터가 제작 시설로 이동). 동의는 ☰ → <b>소모 기능 동의</b>의 철회로 거둡니다.
+      채집·개조는 언제나 거부합니다.</li>
     <li>그 결과로 이번 주 게시판 납품 진행·재료·생활 스킬·정령의 날개 증감을 게임 창 위에 보여 줍니다.</li>
     <li data-since="3"><b>보고 자동 체크</b> — 게시판 보고로 보이는 변화(품목이 요구 개수만큼 줄거나, 재료는 그대로인데 그 생활 스킬
       경험치가 보고 보상만큼 오름)가 있으면 보고 1건을 기록하고 알려 줍니다. 위젯에서 바로 되돌릴 수 있습니다.
@@ -49,11 +86,11 @@
         <li>캐릭터별 이번 주 기록(스크롤 구매·사용·보고), 보유 재료 요약, 생활 스킬 경험치, 정령의 날개 일별 증감</li>
         <li>캐릭터는 가방 최대 무게와 직업으로 구분합니다. 이름은 직접 붙인 것만 남습니다.</li>
         <li>같은 폴더에 다른 도구의 실행 기록(<code>*.jsonl</code>)이 있으면 읽기만 합니다.</li>
-        <li data-since="3">게임 내 지시로 제작한 수(이번 주, 캐릭터별 — 장비는 아이템 조회에 보이지 않아 따로 셉니다)</li>
+        <li data-since="3">날개 소모 기능으로 제작한 수(이번 주, 캐릭터별 — 장비는 아이템 조회에 보이지 않아 따로 셉니다)</li>
         <li data-since="3">자동으로 체크한 보고의 기록(되돌리기용 — 손 보정 기록 <code>widget_edits.jsonl</code>과 같은 곳)</li>
       </ul>
     </li>
-    <li data-since="3">화면 설정(위치·투명도·알림·이 안내와 게임 내 지시에 동의한 시각) — <code>%APPDATA%\mobingi-scroll-widget\</code>,
+    <li data-since="3">화면 설정(위치·투명도·알림·이 안내와 날개 소모 기능에 동의한 시각) — <code>%APPDATA%\mobingi-scroll-widget\</code>,
       다른 오버레이와 겹치지 않게 하는 창 위치 — <code>%APPDATA%\mabimo-overlays\</code></li>
     <li data-since="2">☰ → <b>부팅 시 자동 실행</b>을 켰을 때만 현재 사용자의 Windows 시작 항목 하나 — <code>HKCU\Software\Microsoft\Windows\CurrentVersion\Run</code>의 <code>mobingi-scroll-widget</code>. 처음엔 꺼져 있습니다.</li>
   </ul>

@@ -1,4 +1,4 @@
-// The 게임 내 지시 cards (order-ui.js): the consent card (켤 때) and an order's confirmation card.
+// The 정령의 날개 소모 기능 cards (order-ui.js): the consent card (the first time a kind is used) and an order's confirmation card.
 // The window is sized to the card's whole height (cardsize.js), told whenever it changes - as beta.js.
 // Text from the game (item and material names) only ever goes in as text.
 const $ = (id) => document.getElementById(id);
@@ -27,14 +27,16 @@ function fact(k, v, cls) {
 }
 function el(tag, cls, text) { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
 
+// the consent asked the first time a kind of order is used (user 2026-11-29) - crafting's
 const CONSENT = [
-  ['품목 행을 ', ['b', '우클릭'], '해 이 프로그램이 게임에 ', ['b', '제작'], '을 지시합니다. 허락하는 지시는 제작 하나입니다 — 채집·개조는 하지 않습니다.'],
-  ['제작 호출마다 ', ['b', '정령의 날개 5'], '가 듭니다. 가방이 넘쳐 멈춘 호출에도 듭니다.'],
+  ['게임의 ', ['b', '공식 AI 커넥터'], '(게임 설정의 MM AI 에이전트)로, 우클릭한 품목의 ', ['b', '제작'], '을 요청합니다.'],
+  ['이 동의는 제작에만 해당합니다 — 채집·개조는 하지 않습니다.'],
+  ['제작 호출마다 ', ['b', '정령의 날개 5'], '가 듭니다(메뉴의 날개 −5). 가방이 넘쳐 멈춘 호출에도 듭니다.'],
   ['주문마다 확인 카드가 먼저 뜹니다. ', ['b', '확인'], '을 눌러야 실행합니다.'],
   ['캐릭터가 제작 시설로 걸어갑니다. 집 안이면 집을 나가고, 채집하던 자리는 잃습니다.'],
   ['게임의 ', ['b', 'AI 연속 실행 확인'], ' 창은 직접 눌러야 합니다. 이 프로그램은 대신 누르지 않습니다.'],
   ['게임의 AI 커넥터가 꺼져 있으면(일주일간 쓰지 않으면 게임이 끔) 지시하지 않고 보기만 합니다.'],
-  ['끄면 동의를 거둡니다. 다시 켜면 다시 묻습니다.'],
+  ['동의는 남아 다음부터는 묻지 않습니다. ☰ → 소모 기능 동의의 ', ['b', '철회'], '로 거두면, 다시 쓸 때 다시 묻습니다.'],
 ];
 
 function draw() {
@@ -51,9 +53,9 @@ function draw() {
   no.textContent = '취소';
   $('title').className = '';
   if (m.kind === 'consent') {
-    $('title').textContent = '게임 내 지시 켜기';
+    $('title').textContent = '정령의 날개 소모 기능 동의 — 제작';
     for (const parts of CONSENT) warn.appendChild(li(parts));
-    yes.textContent = '동의하고 켜기';
+    yes.textContent = '동의하고 계속';
     return;
   }
   const p = m.plan;
@@ -77,7 +79,8 @@ function draw() {
   if (p.crafts < p.need_crafts) warn.appendChild(li(['재료로 ', ['b', `${p.crafts}/${p.need_crafts}회`], '만 가능 — 퀘스트 개수를 다 채우지 못합니다.'], 'caution'));
   for (const w of p.warn || []) warn.appendChild(li(['공용 재료: ', w], 'caution'));
   warn.appendChild(li('캐릭터가 제작 시설로 이동합니다. 집 안이면 집을 나가고, 채집하던 자리는 잃습니다.'));
-  warn.appendChild(li('시설이 한 번에 다 받지 못하면 나눠 호출합니다 — 호출마다 날개 5.'));
+  if (p.calls_known === false) warn.appendChild(li('시설이 한 번에 다 받지 못하면 나눠 호출합니다 — 호출마다 날개 5.'));
+  else if (p.calls > 1) warn.appendChild(li(`이 시설은 한 번에 ${p.limit}회까지 받아 ${p.calls}번 호출합니다 — 호출마다 날개 5.`));
   yes.textContent = `제작 ${p.crafts}회`;
 }
 
@@ -90,7 +93,8 @@ function drawFacts(p) {
   const mats = el('span', 'mats');
   for (const u of p.uses || []) mats.appendChild(el('span', u.use > u.held ? 'short' : '', `${u.name} ${fmt(u.use)} / 보유 ${fmt(u.held)}`));
   fact('재료', mats);
-  fact('정령의 날개', `예상 ${fmt(p.wings_est)}${p.wings != null ? ` · 잔액 ${fmt(p.wings)}` : ''}`, p.wings != null && p.wings < p.wings_est ? 'bad' : '');
+  fact('정령의 날개', `예상 ${fmt(p.wings_est)}${p.calls_known === false ? '~' : ''}${p.calls > 1 ? ` (${p.calls}번 호출)` : ''}${p.wings != null ? ` · 잔액 ${fmt(p.wings)}` : ''}`,
+    p.wings != null && p.wings < p.wings_est ? 'bad' : '');
   if (p.bag && p.bag.max) fact('가방', `${fmt(p.bag.cur)} / ${fmt(p.bag.max)} (${p.bag.pct}%)`, p.bag.cur >= p.bag.max ? 'bad' : p.bag.pct >= 90 ? 'short' : '');
 }
 

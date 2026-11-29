@@ -15,6 +15,8 @@ const ICONS = {
   power: '<path d="M8 2v5.5"/><path d="M4.6 4.4a5.2 5.2 0 1 0 6.8 0"/>',
   boot: '<rect x="1.5" y="2.5" width="13" height="9" rx="1.5"/><path d="M8 11.5v2.3M5.4 14h5.2"/><path d="M6.7 5.1l3.1 1.9-3.1 1.9z"/>',   // the PC starts it
   agent: '<rect x="1.5" y="2.5" width="13" height="11" rx="2"/><path d="M4.4 6.3l2.4 2-2.4 2"/><path d="M8.6 10.4h3"/>',   // a command line (AI 에이전트 연결)
+  // a wing - what spends 정령의 날개 (the widget's 소모 기능, 2026-11-29). Drawn here: never the game's picture
+  wing: '<path d="M1.8 4.6C5 2.9 10.4 2.6 14.3 4.1c-1.3 1.5-3 2.2-4.7 2.3 1.1.8 1.8 1.8 2 2.9-1.7.2-3.3-.3-4.6-1.2.5 1.1.6 2.3.4 3.4C4.6 10.6 2.7 8 1.8 4.6z"/>',
 };
 
 function el(tag, cls, text) {
@@ -94,6 +96,7 @@ function draw(items) {
     const back = { key, tip: it.tip };
     const r = el('div', `row ${type}${it.disabled ? ' disabled' : ''}${it.warn ? ' warn' : ''}${type === 'segment' ? ' seg-row' : ''}` +
       `${type === 'line' && !it.id ? ' still' : ''}`);
+    if (it.icon && ICONS[it.icon]) { const s = icon(it.icon); s.classList.add('lead'); r.appendChild(s); }   // a picture before the line (the wing: it spends)
     r.appendChild(el('span', 'label', it.label));
     if ((it.value || it.dot) && type !== 'stepper') {
       const v = el('span', 'value', it.value);

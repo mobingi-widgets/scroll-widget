@@ -5,10 +5,10 @@ By default the widget only looks: call() sends what is in FREE_READS and refuses
 anything else - above all the three paid commands (execute_gathering /
 execute_altering / execute_crafting, 정령의 날개 5 each).
 
-게임 내 지시 (user 2026-11-29, opt-in): order() is the one way to act. It opens only
+정령의 날개 소모 기능 (user 2026-11-29): order() is the one way to act. It opens only
 for ORDER_COMMANDS - crafting and its stop - and only with the consent the overlay
-asked for (☰ 게임 내 지시: its card's edition = ORDER_EDITION). Gathering and altering
-are refused there too, always. orders.py is its only caller.
+asked for the first time crafting was used (its card's edition = ORDER_EDITION).
+Gathering and altering are refused there too, always. orders.py is its only caller.
 
 This is a deliberate copy of the few pieces it needs from the workspace's
 tools/mmlib.py, so the program runs on its own.
@@ -107,12 +107,12 @@ def call(command, body=None, log=False):
 
 
 def order(command, body=None, consent=None):
-    """게임 내 지시: crafting or its stop, only with the agreed consent edition. -> the body as it
+    """정령의 날개 소모 기능: crafting or its stop, only with the agreed consent edition. -> the body as it
     came, refusals included (invalid_count, blocked, overweight ... - orders.py branches on them)."""
     if command not in ORDER_COMMANDS:
         raise PermissionError("위젯이 지시하는 명령은 제작·멈춤뿐입니다: %s" % command)
     if type(consent) is not int or consent != ORDER_EDITION:      # (True == 1 in Python: the edition, a number)
-        raise PermissionError("게임 내 지시에 동의하지 않았습니다 (☰ 게임 내 지시)")
+        raise PermissionError("정령의 날개 소모 기능에 동의하지 않았습니다")
     # (no last-response.json: the overlay's reads run meanwhile and that file may be one of theirs)
     data = _run(command, body, last=False)
     return data if isinstance(data, dict) else {"result": data}

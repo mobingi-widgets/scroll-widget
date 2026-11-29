@@ -1,4 +1,4 @@
-"""게임 내 지시 (user 2026-11-29, opt-in) - no game anywhere, nothing written to the user's data:
+"""정령의 날개 소모 기능 - crafting (user 2026-11-29, first called 게임 내 지시) - no game anywhere, nothing written to the user's data:
 - game.py: call() stays free reads only; order() only crafting / stop_action, only with the consent
   edition (and that edition is order-ui.js's); through a fake CLI (a .cmd and a script in a temp
   folder): Korean bodies arrive whole, exit 5 = the connector closed, exit 3 = canceled, a refused
@@ -60,7 +60,7 @@ for bad in (None, 0, 2, "1", True):
 for cmd in ("execute_gathering", "execute_altering", "complete_altering_work", "write_chat"):
     check(f"order(): {cmd} refused even with consent", raises(lambda c=cmd: game.order(c, None, consent=game.ORDER_EDITION), PermissionError))
 src = open(os.path.join(W, "src", "order-ui.js"), encoding="utf-8").read()
-js_ed = int(src.split("const ORDER_EDITION = ")[1].split(";")[0])
+js_ed = int(src.split("craft: { edition: ")[1].split(",")[0])        # KINDS.craft.edition - crafting's consent
 check("ORDER_EDITION: order-ui.js and game.py agree", js_ed == game.ORDER_EDITION, f"{js_ed} / {game.ORDER_EDITION}")
 
 # a fake CLI: the real subprocess path, no game
@@ -279,10 +279,20 @@ check("run: the gear goes into this week's tally (6)", crafted() == 6, crafted()
 
 f = Fake()
 f.script = [lambda f, b: {"error": "invalid_count", "maxCount": 4}]
-d, _ = run(f)
+d, o4 = run(f)
 sizes = [b["craftCount"] for c, b in f.calls if c == "execute_crafting"]
 check("run: the facility takes 4 -> 6 asked, then 4 + 2", sizes == [6, 4, 2] and d["runs"] == 6 and d["spent"] == 10, str(sizes))
+check("run: ...it learned the ceiling (max 4, took 4)", o4.learned == {"max": 4, "ok": 4}, json.dumps(o4.learned))
 check("run: the tally adds up (6 + 6)", crafted() == 12, crafted())
+f = Fake()
+d, _ = run(f, plan_over={"limit": 4})
+sizes = [b["craftCount"] for c, b in f.calls if c == "execute_crafting"]
+check("run: a known ceiling (4) -> 4 + 2 at once, no refusal to learn it again", sizes == [4, 2], str(sizes))
+check("calls_for: unknown -> 1 call, maybe more; 1 craft -> 1, known; max 4 -> 6 crafts in 2; took 6 -> 6 in 1",
+      orders.calls_for(6) == (1, False) and orders.calls_for(1) == (1, True) and orders.calls_for(6, {"max": 4}) == (2, True)
+      and orders.calls_for(6, {"ok": 6}) == (1, True) and orders.calls_for(7, {"ok": 6}) == (1, False))
+p = orders.plan("론 엣지소드S", KEY, {**record(), "week": "2026-12-03"}, REC, rq, 3, read=Fake().read, limit={"max": 4})   # (a week with no crafts yet)
+check("plan with a known ceiling: 2 calls, 10 wings expected", p["calls"] == 2 and p["calls_known"] and p["wings_est"] == 10 and p["limit"] == 4)
 
 f = Fake()
 f.script = [lambda f, b: (f.use("론 엣지소드S", 3), setattr(f, "wings", f.wings - 5), {"error": "overweight"})[-1]]
@@ -393,7 +403,7 @@ e = wait_for(lambda e: e.get("type") == "order-plan")
 check("feed: order-plan -> the plan, with its seq", e and e["seq"] == 7 and e["plan"]["ok"] and e["plan"]["crafts"] == 6)
 feed.order_cmd({"cmd": "order-plan", "item": "론 엣지소드S", "consent": None, "seq": 8}, KEY, REC)
 e = wait_for(lambda e: e.get("type") == "order-plan" and e.get("seq") == 8)
-check("feed: without the consent edition -> refused, nothing read or sent", e and not e["plan"]["ok"] and "꺼져" in e["plan"]["why"])
+check("feed: without the consent edition -> refused, nothing read or sent", e and not e["plan"]["ok"] and "동의" in e["plan"]["why"])
 out.clear()
 feed.order_cmd({"cmd": "order-run", "item": "론 엣지소드S", "crafts": 3, "key": KEY, "consent": game.ORDER_EDITION}, KEY, REC)
 e = wait_for(lambda e: e.get("type") == "order" and e.get("phase") == "done")

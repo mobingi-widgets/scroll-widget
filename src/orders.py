@@ -1,8 +1,8 @@
 # -*- coding: utf-8 -*-
-"""orders.py - 게임 내 지시: craft one delivery item up to its quest count (user 2026-11-29, opt-in).
+"""orders.py - 정령의 날개 소모 기능: craft one delivery item up to its quest count (user 2026-11-29).
 
-Only with ☰ 게임 내 지시 on (its consent card, game.ORDER_EDITION) and only after the order's
-own confirmation card. One order at a time: feed.py runs it on a thread of its own and passes
+Only with crafting's consent (asked the first time it is used, game.ORDER_EDITION) and only after
+the order's own confirmation card. One order at a time: feed.py runs it on a thread of its own and passes
 its events on to the overlay. Only crafting: game.order() refuses everything else.
 
 What the game does (measured 2026-11-20..29), and what this does about it:
@@ -118,13 +118,29 @@ def need(record, key, item, recipe, quests, stock, tally, per_week):
             "chars": (len(chars) + max((record.get("chars_target") or 1) - len(chars), 0)) if shared else 1}
 
 
-def row_offer(record, key, item, recipe, quests, stock, tally, per_week):
+def calls_for(crafts, limit=None):
+    """(calls, known): how many calls a number of crafts takes at its facility, from what is known of the
+    facility's ceiling - limit = {"max": n} (refused above n: invalid_count) and/or {"ok": n} (took n in one
+    call), or None. Not known: one call, and maybe more (the menu says −5~)."""
+    if crafts <= 1:
+        return (1 if crafts else 0), True
+    limit = limit or {}
+    if limit.get("max"):
+        return math.ceil(crafts / limit["max"]), True
+    if limit.get("ok") and crafts <= limit["ok"]:
+        return 1, True
+    return 1, False
+
+
+def row_offer(record, key, item, recipe, quests, stock, tally, per_week, limit=None):
     """What the overlay's right-click offers on an item row (no game calls): {want, crafts, possible,
-    per, why} - why = the reason it is greyed (None: it can be ordered)."""
+    per, calls, calls_known, why} - why = the reason it is greyed (None: it can be ordered)."""
     n = need(record, key, item, recipe, quests, stock, tally, per_week)
-    out = {"want": n["want"], "crafts": min(n["crafts"], n["possible"]), "need_crafts": n["crafts"],
+    crafts = min(n["crafts"], n["possible"])
+    calls, known = calls_for(crafts, limit)
+    out = {"want": n["want"], "crafts": crafts, "need_crafts": n["crafts"],
            "possible": n["possible"], "per": n["per"], "goal": n["goal"], "have": n["have"],
-           "have_from": n["have_from"], "shared": n["shared"], "why": None}
+           "have_from": n["have_from"], "shared": n["shared"], "calls": calls, "calls_known": known, "why": None}
     c = (record.get("chars", {}).get(key) or {}) if key else {}
     if not key or not c:
         out["why"] = "접속 캐릭터를 확인하는 중"
@@ -183,11 +199,12 @@ def runs_by_materials(start, now, ings):
 
 # -------------------------------------------------------------------------- plan
 
-def plan(item, key, record, recipes, read_quests, per_week, read=None):
+def plan(item, key, record, recipes, read_quests, per_week, read=None, limit=None):
     """The confirmation card's numbers, read fresh (free reads only - nothing is sent that acts).
+    limit: what is known of the facility's ceiling for this item (calls_for).
     -> {ok, why?, item, key, char, crafts, need_crafts, per, goal, have, have_from, want, made_min,
-        ingredients [(name, per craft)], uses [{name, per_craft, use, held}], wings, wings_est,
-        bag {cur, max, pct}, warn [lines], shared, chars, visible}"""
+        ingredients [(name, per craft)], uses [{name, per_craft, use, held}], wings, wings_est, calls,
+        calls_known, limit, bag {cur, max, pct}, warn [lines], shared, chars, visible}"""
     read = read or game.call
     out = {"ok": False, "item": item, "key": key}
     info = read("get_my_info")
@@ -207,15 +224,17 @@ def plan(item, key, record, recipes, read_quests, per_week, read=None):
     tally = ws.crafted_load(record.get("week"))
     n = need(record, key, item, recipe, quests, stock, tally, per_week)
     crafts = min(n["crafts"], n["possible"])
+    calls, known = calls_for(crafts, limit)
     cur, cap = bag(read)
     balance = wings(read)
     out.update({
+        "calls": calls, "calls_known": known, "limit": (limit or {}).get("max"),
         "crafts": crafts, "need_crafts": n["crafts"], "per": n["per"], "goal": n["goal"], "have": n["have"],
         "have_from": n["have_from"], "want": n["want"], "left": n["left"], "made_min": crafts * n["per"],
         "ingredients": ings, "shared": n["shared"], "chars": n["chars"],
         "visible": n["shared"] or bool(stock.get(item)),
         "uses": [{"name": nm, "per_craft": q, "use": q * crafts, "held": stock.get(nm, 0)} for nm, q in ings if q],
-        "wings": balance, "wings_est": COST if crafts else 0,
+        "wings": balance, "wings_est": COST * calls,
         "bag": {"cur": round(cur), "max": round(cap), "pct": round(100.0 * cur / cap, 1) if cap else None},
     })
     if not n["left"]:
@@ -275,6 +294,7 @@ class Order:
         self.wait = wait or self.stopping.wait          # -> True when stopped meanwhile
         self.week, self.by = week, by
         self.state = {"item": p["item"], "phase": "start", "runs": 0, "of": p["crafts"], "text": ""}
+        self.learned = {}        # the facility's ceiling as this order found it: {"max": n} refused above, {"ok": n} took n
 
     def stop(self):
         """멈춤: the run stops at the next step; stop_action (free) goes to the game now."""
@@ -298,7 +318,7 @@ class Order:
         visible = bool(p.get("visible"))
         key = p["key"]
         runs = said = recorded = tries = 0
-        batch = target
+        batch = min(target, p.get("limit") or target)      # a known ceiling: no refusal to learn it again
         blocked_since = None
         stop = None
         start = now = {}
@@ -329,6 +349,7 @@ class Order:
                 err, kind = body.get("error"), body.get("kind")
                 if err == "invalid_count" and (body.get("maxCount") or this) < this:
                     batch = max(int(body["maxCount"]), 1)      # a free refusal that names the ceiling
+                    self.learned["max"] = batch
                     continue
                 if err == "not_enough_ingredient":
                     stop = err                                 # refused before starting, free
@@ -337,6 +358,7 @@ class Order:
                 now = held(self.read, names)
                 if not err and body.get("result") != "stopped_by_user":
                     said += body.get("craftCount") or this
+                    self.learned["ok"] = max(self.learned.get("ok", 0), this)
                 runs = max(runs, runs_by_materials(start, now, ings), min(said, target))
                 recorded = self._record(visible, key, item, runs, per, recorded)
                 if runs != before:

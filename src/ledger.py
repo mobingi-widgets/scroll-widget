@@ -58,7 +58,7 @@ def materials(recipes, alter=None):
     return set(order_down(names, alter)[0])
 
 
-def demand(record, recipes, stock_main, account, main_key=None, per_week=None):
+def demand(record, recipes, stock_main, account, main_key=None, per_week=None, tally=None):
     """Direct demand for what every character still has to report this week.
 
     -> {"main": {material: n}, "alt": {material: n}, "users": {material: {items}},
@@ -66,6 +66,8 @@ def demand(record, recipes, stock_main, account, main_key=None, per_week=None):
     "main" = the main's own equipment + the shared crafts for everyone (any of the main's
     stock will do); "alt" = the others' equipment (account storage only). Characters not
     seen yet this week (up to chars_target) still have every quest to do.
+    tally: this week's crafts (weekly_scrolls.crafted_load) - equipment a character made and has
+    not reported yet covers its quests (user 2026-11-29); None = as before.
     """
     import weekly_scrolls as ws            # here, so this module has no import-time cycle
     cat = catalog.load()
@@ -81,6 +83,15 @@ def demand(record, recipes, stock_main, account, main_key=None, per_week=None):
 
     def left(c, item):
         return max(q - c.get("items", {}).get(item, {}).get("reported", 0), 0)
+
+    def left_to_make(k, c, item, goal):
+        """Quests still to craft for: left less the ones this week's crafts already cover (equipment)."""
+        n = left(c, item)
+        if not tally or not n:
+            return n
+        reported = c.get("items", {}).get(item, {}).get("reported", 0)
+        have = max(ws.crafted(tally, k, item) - reported * goal, 0)
+        return max(n - have // goal, 0)
 
     need_main, need_alt, users, pooled = {}, {}, {}, []
     for item in catalog.items():
@@ -101,8 +112,8 @@ def demand(record, recipes, stock_main, account, main_key=None, per_week=None):
                 users.setdefault(n, set()).add(item)
             continue
         crafts_one = math.ceil(goal / per)
-        q_main = left(mc, item) if main else 0
-        q_alt = quests_all - q_main
+        q_main = left_to_make(main, mc, item, goal) if main else 0
+        q_alt = sum(left_to_make(k, c, item, goal) for k, c in chars.items() if k != main) + unseen * q
         for n, req in rc["ingredients"]:
             need_main[n] = need_main.get(n, 0) + req * crafts_one * q_main
             need_alt[n] = need_alt.get(n, 0) + req * crafts_one * q_alt

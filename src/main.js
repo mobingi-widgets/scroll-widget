@@ -843,7 +843,7 @@ function menuItems() {
     options: [1, 0.9, 0.8, 0.7, 0.6].map((o) => ({ id: String(o), label: String(Math.round(o * 100)), on: Math.abs((cfg.opacity || 1) - o) < 0.01 })),
   });
   items.push({ type: 'sep' });
-  items.push(...(orderUi ? orderUi.menuItems() : []));     // 게임 내 지시 [switch] (+ the running order's 멈춤)
+  items.push(...(orderUi ? orderUi.menuItems() : []));     // 게임 내 지시: the running order's 멈춤, what is agreed (철회)
   items.push(...(uui ? uui.menuItems() : []));
   items.push({ type: 'sep' });
   // rarely used: icons in one bar, 종료 at its end (user 2026-11-27)
@@ -1056,7 +1056,7 @@ ipcMain.on('ui', (_e, action, arg) => {
     const h = Math.max(30, Math.ceil(Number(arg) || 0));   // CSS px; place() applies the zoom
     if (h !== height) { height = h; place(); }
   } else if (action === 'row-menu') {
-    // an item row's right-click: 게임 내 지시's menu at the pointer (nothing while it is off)
+    // an item row's right-click: 게임 내 지시's menu at the pointer (제작: its consent card the first time)
     if (orderUi && !(ctx && ctx.isOpen())) orderUi.rowMenuFor(String(arg || ''));
   } else if (action === 'update-open') {
     if (uui) uui.show();                // the band's "새로운 업데이트가 있습니다!" pill
@@ -1155,7 +1155,7 @@ if (!app.requestSingleInstanceLock()) {
       settings: () => cfg.toast, save: (p) => saveCfg({ toast: { ...cfg.toast, ...p } }),
       gameRect: gameRectDip, gameVisible, zoom: () => baseZoom, always: !!SHOT,
     });
-    // 게임 내 지시 (order-ui.js): off until its card is agreed to; its cards read at the update window's size
+    // 게임 내 지시 (order-ui.js): a consent asked the first time each kind is used; its cards read at the update window's size
     orderUi = orderLib.create({
       cfg: () => cfg, saveCfg, toFeed, toPage, notify, zoom: () => baseZoom, near: gameRectDip, avoid: overlayRects,
       openMenu: (build, act) => popupMenu(build, act), title: '주간 납품 위젯',

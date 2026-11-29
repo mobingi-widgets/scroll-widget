@@ -1,6 +1,6 @@
 #!/usr/bin/env python
 # -*- coding: utf-8 -*-
-"""feed.py - data behind the weekly delivery overlay. Free reads only - but for 게임 내 지시.
+"""feed.py - data behind the weekly delivery overlay. Free reads only - but for 정령의 날개 소모 기능 (crafting).
 
 The Electron window spawns this once and reads one JSON line per update from
 stdout. It sends commands back as JSON lines on stdin:
@@ -14,7 +14,7 @@ stdout. It sends commands back as JSON lines on stdin:
     {"cmd": "pause"} / {"cmd": "resume"}            the overlay hides for want of a game window (nogame.js):
                                                      no game reads (they would only fail) until resume -
                                                      then everything at once. The game window is still watched.
-    게임 내 지시 (☰, opt-in - user 2026-11-29; consent = the edition agreed to, game.ORDER_EDITION):
+    정령의 날개 소모 기능 (user 2026-11-29; consent = the edition agreed to the first time, game.ORDER_EDITION):
     {"cmd": "order-plan", "item": "...", "consent": n, "seq": n}
                                                      the confirmation card's numbers (free reads) -> {"type": "order-plan"}
     {"cmd": "order-run", "item": "...", "crafts": n, "key": "...", "consent": n}
@@ -435,7 +435,7 @@ def all_materials(record, key, recipes, stock, account, works=None):
     main_live = key == main
     main_own = ({n: stock.get(n, 0) - account.get(n, 0) for n in relevant(recipes)}
                 if main_live else dict(mc.get("holdings") or {}))
-    d = ledger.demand(record, recipes, main_own, account, main_key=main, per_week=PER_WEEK)
+    d = ledger.demand(record, recipes, main_own, account, main_key=main, per_week=PER_WEEK, tally=ws.crafted_load(record.get("week")))
     main_known = main_live or bool(mc.get("holdings_at"))
     incoming = (works if main_live and works is not None else dict(mc.get("incoming") or {}))
     rows_out = ledger.net(d["main"], d["alt"], main_own, account, incoming, d["users"], main_known)
@@ -508,7 +508,16 @@ def build(record, key, recipes, stock, scrolls, quests, skills, tracker, account
             goal = (quest or {}).get("goal") or goals.get(item) or DEFAULT_GOAL.get(item, 6)
             visible = quest is not None
             consumable = item in CONSUMABLE or item in stock
-            have_items = quest["count"] if visible else (stock.get(item, 0) if consumable else 0)
+            # what is held: the tracker's count; a consumable's stock; equipment (never in get_items): this week's
+            # crafts (scrolls_crafted.json - the overlay's orders, the workspace's scrolls --craft, hand entries) less
+            # what was reported - as orders.need counts it (user 2026-11-29: crafted gear read as "재료 부족" again)
+            crafted = ws.crafted(tally, key, item) if key else 0
+            if visible:
+                have_items, have_from = quest["count"], "tracker"
+            elif consumable:
+                have_items, have_from = stock.get(item, 0), "stock"
+            else:
+                have_items, have_from = max(crafted - reported * goal, 0), "crafted"
             left_q = max(planned - reported, 0)
             recipe = recipes.get(item)
             need_items = max(left_q * goal - have_items, 0) if left_q else 0
@@ -537,18 +546,21 @@ def build(record, key, recipes, stock, scrolls, quests, skills, tracker, account
                 state = "report"
             elif visible:
                 state = "crafting"
+            elif have_from == "crafted" and have_items >= left_q * goal:
+                state = "report"            # made this week, not reported yet (the tracker does not show it)
             else:
                 state = "unknown"
             items_out.append({
                 "skill": skill, "item": item, "town": TOWN.get(item), "goal": goal, "visible": visible,
-                "count": have_items if (visible or consumable) else None,
+                "count": have_items if (visible or consumable or crafted) else None,
+                "have_from": have_from, "crafted": crafted,
                 "bought": bought, "used": rec.get("used", 0), "reported": reported, "quests": planned, "left": left_q,
                 "scrolls_in_bag": scrolls.get(item, 0), "state": state,
                 "ratio": round(min(ratio, 1.0), 4) if recipe else None,
                 "quests_possible": possible_q, "materials": mats, "recipe_missing": recipe is None,
                 "edited": rec.get("edited") or {},
                 # 게임 내 지시: what a right-click on the row offers (orders.row_offer; the overlay shows it only when on)
-                "order": orders.row_offer(record, key, item, recipe, quests, stock, tally, PER_WEEK),
+                "order": orders.row_offer(record, key, item, recipe, quests, stock, tally, PER_WEEK, ORDER["limits"].get(item)),
             })
 
     # The logged-in character's own view, netted top down like the all-characters one:
@@ -745,14 +757,23 @@ def stdin_reader():
     COMMANDS.put({"cmd": "quit"})   # the window went away
 
 
-RECORD_CMDS = ("report", "rename", "confirm", "merge", "auto-undo")
+RECORD_CMDS = ("report", "rename", "confirm", "merge", "auto-undo", "crafted-add")
 
 
 def record_cmd(cmd, key):
-    """report / rename / confirm / merge / auto-undo (되돌리기 on an automatic check) on the record - no game
-    reads. -> the key after it (a merge may move it)."""
+    """report / rename / confirm / merge / auto-undo (되돌리기 on an automatic check) on the record, and
+    crafted-add (직접 만든 수: equipment made in the game's own UI, +n / −n on this week's crafts - no wings, no
+    game call, any character) - no game reads. -> the key after it (a merge may move it)."""
     kind = cmd.get("cmd")
     record = ws.load()
+    if kind == "crafted-add":
+        try:
+            n = int(cmd.get("n"))
+        except (TypeError, ValueError):
+            return key
+        if n and cmd.get("key") in record["chars"] and cmd.get("item") in ALL_ITEMS:
+            ws.crafted_add(record.get("week"), cmd["key"], cmd["item"], n, "손 입력")
+        return key
     if kind == "report":
         if not (key and cmd.get("item") in ALL_ITEMS):
             return key
@@ -780,7 +801,7 @@ def record_cmd(cmd, key):
 
 # ------------------------------------------------------------- 게임 내 지시
 
-ORDER = {"order": None, "busy": False, "last": None}    # the order being carried out (one at a time)
+ORDER = {"order": None, "busy": False, "last": None, "limits": {}}    # the order being carried out (one at a time); limits: what the facilities took, per item (this run)
 ORDER_CMDS = ("order-plan", "order-run", "order-stop")
 
 
@@ -799,7 +820,7 @@ def order_cmd(cmd, key, recipes):
     item, consent = cmd.get("item"), cmd.get("consent")
     refuse = None
     if consent != game.ORDER_EDITION:
-        refuse = "게임 내 지시가 꺼져 있습니다 (☰)"
+        refuse = "정령의 날개 소모 기능에 동의하지 않았습니다"
     elif item not in ALL_ITEMS:
         refuse = "목록에 없는 품목"
     elif ORDER["busy"]:
@@ -818,7 +839,7 @@ def order_cmd(cmd, key, recipes):
 
     def fresh_plan():
         try:
-            return orders.plan(item, key, ws.load(), recipes, read_quests, PER_WEEK)
+            return orders.plan(item, key, ws.load(), recipes, read_quests, PER_WEEK, limit=ORDER["limits"].get(item))
         except MMError as exc:
             return {"ok": False, "item": item, "why": "게임 설정에서 AI 커넥터를 켜 주세요" if exc.closed() else "게임과의 연결이 끊겼습니다"}
         except GameError as exc:
@@ -843,6 +864,11 @@ def order_cmd(cmd, key, recipes):
             o = orders.Order(p, consent, emit=emit, week=ws.load().get("week"))
             ORDER["order"] = o
             ORDER["last"] = o.run()
+            known = ORDER["limits"].setdefault(item, {})     # the menu's −5 / −10 / −5~ from now on
+            if o.learned.get("max"):
+                known["max"] = o.learned["max"]
+            if o.learned.get("ok"):
+                known["ok"] = max(known.get("ok", 0), o.learned["ok"])
         finally:
             ORDER["order"] = None
             ORDER["busy"] = False
