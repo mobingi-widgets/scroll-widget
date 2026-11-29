@@ -83,9 +83,9 @@ try:
     tl2.mark(B, T0 + 900)
     record = {"chars": {A: {"name": "데모론"}, B: {"name": "데모수도사"}}}
     runs, _ = feed.recent_runs(tl=tl2, record=record)
-    got = [(r["kind"], r["char"], r["who"]) for r in runs]
+    got = [(r["arg"], r["char"], r["who"]) for r in runs]
     check("recent_runs: newest first, each with its character's key and name; '?' as None",
-          got == [("개조", B, "데모수도사"), ("채집", None, None), ("제작", A, "데모론")], str(got))
+          got == [("목재", B, "데모수도사"), ("통나무", None, None), ("론 엣지소드S", A, "데모론")], str(got))
     runs, _ = feed.recent_runs()
     check("...without a timeline: no names (as before)", all(r["char"] is None and r["who"] is None for r in runs))
 except Exception:      # noqa: BLE001
