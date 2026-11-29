@@ -136,7 +136,7 @@ for (const [app, dir] of [['widget', scanDir]]) {
   const tip = new FakeWin({ title: 'tooltip' });
   const toastWin = new FakeWin({ title: 'toast' });
   const stand = { win: ov, appMode: false, ctx: { isOpen: () => false }, tipWin: tip, toast: { window: () => toastWin },
-    uui, consent, authorsUi: { keepTop: () => false } };
+    uui, consent, authorsUi: { keepTop: () => false }, orderUi: { keepTop: () => false } };
   const { api } = load(path.join(dir, 'src', 'main.js'), ['raise'], stand);
   order.length = 0;
   api.raise();
@@ -154,7 +154,7 @@ for (const [app, dir] of [['widget', scanDir]]) {
   const ov = new FakeWin({ title: 'overlay' }); ov.visible = true;
   const tip = new FakeWin({ title: 'tooltip' }); tip.visible = true;
   const { api } = load(path.join(dir, 'src', 'main.js'), ['raise'], { win: ov, appMode: false, ctx: { isOpen: () => false }, tipWin: tip,
-    toast: { window: () => null }, uui, consent, authorsUi: { keepTop: () => false } });
+    toast: { window: () => null }, uui, consent, authorsUi: { keepTop: () => false }, orderUi: { keepTop: () => false } });
   order.length = 0;
   api.raise();
   check(`${app} raise(): with nothing up -> only the overlay, as before`, JSON.stringify(order) === '["overlay"]', JSON.stringify(order));

@@ -252,7 +252,7 @@ app.whenReady().then(async () => {
       canInstall: () => false, cfg: () => cfg, saveCfg: () => {}, near: () => null, page: () => {}, quit: () => {}, zoom: () => 1,
     });
     Object.assign(uui.state(), { info: { available: false }, at: now - 12 * 60000, error: '' });
-    const standIns = { cfg, toast, uui, lock, appMode: false, problems: () => [] };
+    const standIns = { cfg, toast, uui, orderUi: null, lock, appMode: false, problems: () => [] };
     if (scanner) {
       Object.assign(standIns, { scan: { okAt: now - 21000, paused: false, busy: false, nextAt: now + 39000, error: '' }, state: { src: { name: '에반(마비노기 모바일)' } } });
     } else {

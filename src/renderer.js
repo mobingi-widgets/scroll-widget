@@ -719,6 +719,18 @@ function stageChip(i) {
   return null;   // bought and used, waiting for the report: the −/+ already says it
 }
 
+// 게임 내 지시: the order being carried out, on its row - 제 3/6 while crafting, 확인 창 while the game waits
+// for its own AI-run check to be pressed (the user's click, never ours)
+let running = null;
+function orderChip(item) {
+  const o = running;
+  if (!o || o.item !== item || o.phase === 'done') return null;
+  const tip = [`제작 지시 · ${o.item}`, `${o.runs || 0}/${o.of || 0}회`, o.text || '', '멈춤: 우클릭 또는 ☰'].filter(Boolean).join('\n');
+  if (o.phase === 'wait' && o.wait === 'popup') return chip('확인 창', 'red', tip);
+  if (o.phase === 'wait') return chip('대기', 'yellow', tip);
+  return chip(`제 ${o.runs || 0}/${o.of || 0}`, 'yellow', tip);
+}
+
 function repControl(i) {
   const box = span('rep');
   const minus = el('button', 'hit', '−');
@@ -747,6 +759,7 @@ function drawItems() {
   for (const i of snap.items) {
     // the skill glyph replaces the per-skill heading line; a gap marks a new skill
     const row = el('div', 'row' + (i.state === 'done' ? ' done' : '') + (prev && prev !== i.skill ? ' newskill' : ''));
+    row.dataset.item = i.item;           // 게임 내 지시: the right-click (main.js decides whether it offers anything)
     prev = i.skill;
     const ic = glyph(i.skill, 'row');
     ic.title = skills[i.skill] ? skillTip(skills[i.skill]) : i.skill;
@@ -763,6 +776,8 @@ function drawItems() {
     if (ed) row.append(ed);
     const stage = stageChip(i);
     if (stage) row.append(stage);
+    const oc = orderChip(i.item);
+    if (oc) row.append(oc);
     if (i.ratio != null && i.state !== 'done') {
       const mats = i.materials.map((m) => `${m.name} ${fmt(m.have)}/${fmt(m.need)}`).join('\n');
       row.append(bar(i.ratio, `재료 ${pct(i.ratio)}` + (i.quests_possible != null ? ` · ${i.quests_possible}건분` : '') + '\n' + mats));
@@ -986,7 +1001,13 @@ window.widget.onFeed((d) => {
   if (d.type === 'snapshot') {
     snap = d;
     PER = (d.catalog && d.catalog.per_week) || 3;
+    // the running order: the snapshot's, unless an event said more since (it comes between snapshots)
+    if (d.order) running = d.order;
+    else if (running && running.phase !== 'start') running = null;
     draw();
+  } else if (d.type === 'order') {
+    running = d.phase === 'done' ? null : d;
+    if (snap) drawItems();
   } else if (d.type === 'maybe_report') {
     const t = recentClick.get(d.item);
     if (!t || Date.now() - t > 180000) { asks.add(d.item); drawAsks(); }
@@ -1070,6 +1091,13 @@ for (const b of document.querySelectorAll('#ptabs button')) {
   };
 }
 document.querySelector(`#ptabs button[data-tab="${loadJSON('tab', 'items')}"]`)?.click();
+
+// an item row's right-click: 게임 내 지시's menu (main.js / order-ui.js - none while it is off)
+$('tab-items').addEventListener('contextmenu', (e) => {
+  const row = e.target.closest('[data-item]');
+  e.preventDefault();
+  if (row && !blocked()) window.widget.ui('row-menu', row.dataset.item);
+});
 
 $('toggle').onclick = () => setExpanded(!document.body.classList.contains('expanded'));
 $('charpill').onclick = () => { if (snap && snap.char) startRename(snap.char.key, snap.char.named === false ? '' : snap.char.name); };

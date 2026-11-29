@@ -1,0 +1,122 @@
+// The 게임 내 지시 cards (order-ui.js): the consent card (켤 때) and an order's confirmation card.
+// The window is sized to the card's whole height (cardsize.js), told whenever it changes - as beta.js.
+// Text from the game (item and material names) only ever goes in as text.
+const $ = (id) => document.getElementById(id);
+const fmt = (n) => (n == null ? '?' : Number(n).toLocaleString('ko-KR'));
+let model = null;
+
+// a line from parts: 'text' or ['b', 'bold text']
+function li(parts, cls) {
+  const e = document.createElement('li');
+  if (cls) e.className = cls;
+  for (const p of [].concat(parts)) {
+    if (Array.isArray(p)) { const b = document.createElement('b'); b.textContent = p[1]; e.appendChild(b); } else e.append(p);
+  }
+  return e;
+}
+function fact(k, v, cls) {
+  const a = document.createElement('span');
+  a.className = 'k';
+  a.textContent = k;
+  const b = document.createElement('span');
+  b.className = `v${cls ? ` ${cls}` : ''}`;
+  for (const p of [].concat(v)) {
+    if (p instanceof Node) b.appendChild(p); else b.append(p);
+  }
+  $('facts').append(a, b);
+}
+function el(tag, cls, text) { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
+
+const CONSENT = [
+  ['품목 행을 ', ['b', '우클릭'], '해 이 프로그램이 게임에 ', ['b', '제작'], '을 지시합니다. 허락하는 지시는 제작 하나입니다 — 채집·개조는 하지 않습니다.'],
+  ['제작 호출마다 ', ['b', '정령의 날개 5'], '가 듭니다. 가방이 넘쳐 멈춘 호출에도 듭니다.'],
+  ['주문마다 확인 카드가 먼저 뜹니다. ', ['b', '확인'], '을 눌러야 실행합니다.'],
+  ['캐릭터가 제작 시설로 걸어갑니다. 집 안이면 집을 나가고, 채집하던 자리는 잃습니다.'],
+  ['게임의 ', ['b', 'AI 연속 실행 확인'], ' 창은 직접 눌러야 합니다. 이 프로그램은 대신 누르지 않습니다.'],
+  ['게임의 AI 커넥터가 꺼져 있으면(일주일간 쓰지 않으면 게임이 끔) 지시하지 않고 보기만 합니다.'],
+  ['끄면 동의를 거둡니다. 다시 켜면 다시 묻습니다.'],
+];
+
+function draw() {
+  const m = model;
+  if (!m) return;
+  const warn = $('warn');
+  warn.replaceChildren();
+  $('facts').replaceChildren();
+  $('facts').hidden = true;
+  const yes = $('yes');
+  const no = $('no');
+  yes.hidden = false;
+  yes.disabled = false;
+  no.textContent = '취소';
+  $('title').className = '';
+  if (m.kind === 'consent') {
+    $('title').textContent = '게임 내 지시 켜기';
+    for (const parts of CONSENT) warn.appendChild(li(parts));
+    yes.textContent = '동의하고 켜기';
+    return;
+  }
+  const p = m.plan;
+  $('title').textContent = `제작 — ${m.item}`;
+  if (m.loading || !p) {
+    warn.appendChild(li('재료·가방·정령의 날개를 확인하는 중…'));
+    yes.textContent = '제작';
+    yes.disabled = true;
+    return;
+  }
+  if (!p.ok) {
+    $('title').className = 'bad';
+    $('title').textContent = `제작 안 함 — ${m.item}`;
+    warn.appendChild(li(p.why || '제작할 수 없습니다'));
+    yes.hidden = true;
+    no.textContent = '닫기';
+    if (p.uses) drawFacts(p);
+    return;
+  }
+  drawFacts(p);
+  if (p.crafts < p.need_crafts) warn.appendChild(li(['재료로 ', ['b', `${p.crafts}/${p.need_crafts}회`], '만 가능 — 퀘스트 개수를 다 채우지 못합니다.'], 'caution'));
+  for (const w of p.warn || []) warn.appendChild(li(['공용 재료: ', w], 'caution'));
+  warn.appendChild(li('캐릭터가 제작 시설로 이동합니다. 집 안이면 집을 나가고, 채집하던 자리는 잃습니다.'));
+  warn.appendChild(li('시설이 한 번에 다 받지 못하면 나눠 호출합니다 — 호출마다 날개 5.'));
+  yes.textContent = `제작 ${p.crafts}회`;
+  if (m.preview) {                         // (built in steps: this one shows the order, the next runs it)
+    warn.appendChild(li(['아직 ', ['b', '실행하지 않습니다'], ' — 확인 카드까지 시험 중입니다.'], 'caution'));
+    yes.disabled = true;
+  }
+}
+
+function drawFacts(p) {
+  $('facts').hidden = false;
+  const made = `${fmt(p.made_min)}개${p.visible ? '' : ' 이상'}`;
+  fact('제작', [el('b', '', `${fmt(p.crafts)}회`), ` → ${made}`, p.per > 1 ? ` (1회 ${p.per}개)` : '']);
+  const src = { tracker: '퀘스트', stock: '보유', crafted: '이번 주 제작' }[p.have_from] || '보유';
+  fact('퀘스트', `${src} ${fmt(p.have)} · 필요 ${fmt(p.left * p.goal)}${p.shared ? ` (공용 · ${p.chars}명 몫)` : ''}`);
+  const mats = el('span', 'mats');
+  for (const u of p.uses || []) mats.appendChild(el('span', u.use > u.held ? 'short' : '', `${u.name} ${fmt(u.use)} / 보유 ${fmt(u.held)}`));
+  fact('재료', mats);
+  fact('정령의 날개', `예상 ${fmt(p.wings_est)}${p.wings != null ? ` · 잔액 ${fmt(p.wings)}` : ''}`, p.wings != null && p.wings < p.wings_est ? 'bad' : '');
+  if (p.bag && p.bag.max) fact('가방', `${fmt(p.bag.cur)} / ${fmt(p.bag.max)} (${p.bag.pct}%)`, p.bag.cur >= p.bag.max ? 'bad' : p.bag.pct >= 90 ? 'short' : '');
+}
+
+window.order.onModel((m) => { model = m; draw(); report(); });
+$('no').addEventListener('click', () => window.order.act('answer', false));
+$('yes').addEventListener('click', () => { if (!$('yes').disabled) window.order.act('answer', true); });
+
+let told = 0;
+function report() {
+  const h = Math.ceil(window.cardHeight($('card')));
+  if (h === told) return;
+  told = h;
+  window.order.act('height', h);
+}
+new ResizeObserver(report).observe($('card'));
+window.addEventListener('resize', report);
+if (document.fonts) {
+  document.fonts.ready.then(report);
+  document.fonts.addEventListener('loadingdone', report);
+}
+report();
+// a button held on the card: the window keeps the mouse until it is let go (cardwin.js)
+$('card').addEventListener('pointerdown', () => window.order.act('hold', true));
+for (const ev of ['pointerup', 'pointercancel']) window.addEventListener(ev, () => window.order.act('hold', false));
+window.addEventListener('blur', () => window.order.act('hold', false));

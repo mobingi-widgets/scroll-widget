@@ -14,6 +14,12 @@ stdout. It sends commands back as JSON lines on stdin:
     {"cmd": "pause"} / {"cmd": "resume"}            the overlay hides for want of a game window (nogame.js):
                                                      no game reads (they would only fail) until resume -
                                                      then everything at once. The game window is still watched.
+    게임 내 지시 (☰, opt-in - user 2026-11-29; consent = the edition agreed to, game.ORDER_EDITION):
+    {"cmd": "order-plan", "item": "...", "consent": n, "seq": n}
+                                                     the confirmation card's numbers (free reads) -> {"type": "order-plan"}
+    {"cmd": "order-run", ...} / {"cmd": "order-stop"}  carrying it out: the next step - refused for now
+    The snapshot carries, per item, what a right-click offers (items[].order), the running order
+    ("order", none yet) and "connector" = ok | off (exit 5) | null (not known yet).
 
 What can be known and what cannot (2026-11-26/27):
 - A delivery quest is "<품목> 만들기": hold N of the item, then report at the
@@ -51,6 +57,7 @@ if HERE not in sys.path:
 import catalog  # noqa: E402
 import game  # noqa: E402   free reads only - game.call refuses anything else
 import ledger  # noqa: E402   the materials arithmetic, shared with other tools
+import orders  # noqa: E402   게임 내 지시 (opt-in): what its cards show (free reads)
 import paths  # noqa: E402
 import weekly_scrolls as ws  # noqa: E402
 from game import MMError, GameError, call, rows, ingredients, WING, PAID_COMMANDS  # noqa: E402
@@ -128,15 +135,18 @@ def read_recipes():
     ingredient names, so only the exact DisplayName counts."""
     out = {}
     for item in ALL_ITEMS:
+        kind = "craft"
         entry = next((e for e in rows(call("get_craftable_items", item, log=False))
                       if e.get("DisplayName") == item), None)
         if entry is None:
+            kind = "alter"
             entry = next((e for e in rows(call("get_alterable_items", item, log=False))
                           if e.get("DisplayName") == item), None)
         if entry is None:
             out[item] = None
             continue
         out[item] = {
+            "kind": kind,                 # 게임 내 지시 crafts only "craft"
             "per": entry.get("ProducedPerCraft") or entry.get("ProducedPerWork") or 1,
             "ingredients": [(r.get("DisplayName"), r.get("Required") or 0)
                             for r in ingredients(entry) if r.get("DisplayName")],
@@ -470,8 +480,10 @@ def loot_summary(record, recipes, stock, Q, target):
     return out
 
 
-def build(record, key, recipes, stock, scrolls, quests, skills, tracker, account=None):
-    """The snapshot the window draws, for the logged-in character `key`."""
+def build(record, key, recipes, stock, scrolls, quests, skills, tracker, account=None, tally=None):
+    """The snapshot the window draws, for the logged-in character `key`. tally: this week's crafts
+    (ws.crafted_load) - what the right-click 제작 offers counts gear by."""
+    tally = tally if tally is not None else {"chars": {}}
     char = record["chars"].get(key) if key else None
     goals = record.get("goals", {})
     # Board quests per item per week: one per scroll (3), or the 3 scrolls merge into one (1).
@@ -528,6 +540,8 @@ def build(record, key, recipes, stock, scrolls, quests, skills, tracker, account
                 "ratio": round(min(ratio, 1.0), 4) if recipe else None,
                 "quests_possible": possible_q, "materials": mats, "recipe_missing": recipe is None,
                 "edited": rec.get("edited") or {},
+                # 게임 내 지시: what a right-click on the row offers (orders.row_offer; the overlay shows it only when on)
+                "order": orders.row_offer(record, key, item, recipe, quests, stock, tally, PER_WEEK),
             })
 
     # The logged-in character's own view, netted top down like the all-characters one:
@@ -749,6 +763,58 @@ def record_cmd(cmd, key):
     return key
 
 
+# ------------------------------------------------------------- 게임 내 지시
+
+ORDER = {"order": None, "busy": False, "last": None}    # the order being carried out (one at a time)
+ORDER_CMDS = ("order-plan", "order-run", "order-stop")
+
+
+def order_cmd(cmd, key, recipes):
+    """order-plan (free reads, on a thread of its own - the overlay is not held up). Carrying an order
+    out (order-run / order-stop) comes in the next step: refused for now."""
+    kind = cmd.get("cmd")
+    if kind == "order-stop":
+        return
+    item, consent = cmd.get("item"), cmd.get("consent")
+    if kind == "order-run":
+        why = "제작 실행은 아직 열리지 않았습니다 (확인 카드까지 시험 중)"
+        emit({"type": "order", "phase": "done", "item": item, "runs": 0, "of": 0, "ok": False, "stop": "refused",
+              "reason": why, "text": "제작 안 함 · %s" % why})
+        return
+    refuse = None
+    if consent != game.ORDER_EDITION:
+        refuse = "게임 내 지시가 꺼져 있습니다 (☰)"
+    elif item not in ALL_ITEMS:
+        refuse = "목록에 없는 품목"
+    elif ORDER["busy"]:
+        refuse = "다른 제작이 진행 중입니다"
+    elif not key:
+        refuse = "접속 캐릭터를 확인하는 중입니다"
+    if refuse:
+        emit({"type": "order-plan", "seq": cmd.get("seq"), "plan": {"ok": False, "item": item, "why": refuse}})
+        return
+
+    def fresh_plan():
+        try:
+            return orders.plan(item, key, ws.load(), recipes, read_quests, PER_WEEK)
+        except MMError as exc:
+            return {"ok": False, "item": item, "why": "AI 커넥터 꺼짐" if exc.closed() else "게임에 닿지 않음 — %s" % exc}
+        except GameError as exc:
+            return {"ok": False, "item": item, "why": "게임이 조회를 거절함 — %s" % exc}
+
+    def plan_job():
+        emit({"type": "order-plan", "seq": cmd.get("seq"), "plan": fresh_plan()})
+
+    threading.Thread(target=plan_job, daemon=True).start()
+
+
+def order_state():
+    """The running order for the snapshot (the row's badge, the ☰ line) - None when none (always, until
+    orders are carried out)."""
+    o = ORDER["order"]
+    return dict(o.state) if o is not None else None
+
+
 def main():
     game.use_utf8_stdout()
     threading.Thread(target=stdin_reader, daemon=True).start()
@@ -771,6 +837,7 @@ def main():
     failures = 0
     last_saved = 0.0
     paused = False                 # {"cmd": "pause"}: hidden for want of a game window - no game reads
+    connector = None               # ok | off (exit 5) - from the reads made anyway, never asked for on its own
 
     while True:
         if paused:
@@ -791,6 +858,8 @@ def main():
                 wings.set_reset(cmd.get("value"))
             elif kind in RECORD_CMDS:
                 key = record_cmd(cmd, key)
+            elif kind in ORDER_CMDS:
+                order_cmd(cmd, key, cache["recipes"])
             continue
         now = time.time()
         status, message = "ok", ""
@@ -868,7 +937,10 @@ def main():
                 else:
                     due["stock"] = now + 5    # switching right now - read again shortly
             failures = 0
+            connector = "ok"
         except (MMError, GameError) as exc:
+            if isinstance(exc, MMError) and exc.closed():
+                connector = "off"     # exit 5: the AI connector is closed (off in the game's settings - it turns itself off after a week unused - or no game)
             failures += 1
             status = "offline" if failures > 1 else "retry"   # one blip right after a report is normal
             message = str(exc)[:160]
@@ -896,12 +968,14 @@ def main():
         seen_ready = ready_now
 
         snap = build(record, key, cache["recipes"], cache["stock"], cache["scrolls"],
-                     cache["quests"], cache["skills"], tracker, cache["account"])
+                     cache["quests"], cache["skills"], tracker, cache["account"], ws.crafted_load(record.get("week")))
         snap["all_materials"] = all_materials(record, key, cache["recipes"], cache["stock"], cache["account"], cache["works"])
         snap["wings"] = cache["wings"]
         snap["wings_daily"] = wings.summary(record, key, time.time())
         snap["runs"], snap["wings_spent_today"] = recent_runs()
         snap["status"], snap["message"] = status, message
+        snap["connector"] = connector
+        snap["order"] = order_state()
         emit(snap)
 
         wait = max(1.0, min(due["fast"], due["stock"]) - time.time())
@@ -924,16 +998,18 @@ def main():
         if kind == "wings_reset":             # ☰: the game's daily reset time ("06:00"; None = midnight)
             wings.set_reset(cmd.get("value"))
             continue
-        if kind in ("refresh", "recipes"):
+        if kind in ("refresh", "recipes", "reread"):
             if kind == "refresh":             # ☰ 지금 새로고침: the snapshot after this answers it
                 emit({"type": "refresh-start"})
             for k in ("fast", "stock", "works"):
-                due[k] = 0
+                due[k] = 0                    # (reread: an order ended - the bag, stock and wings now)
             if kind == "recipes":
                 due["recipes"] = 0
             continue
         if kind in RECORD_CMDS:
             key = record_cmd(cmd, key)
+        elif kind in ORDER_CMDS:
+            order_cmd(cmd, key, cache["recipes"])
 
 
 if __name__ == "__main__":

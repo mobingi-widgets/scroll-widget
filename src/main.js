@@ -28,6 +28,7 @@ const lockLib = require('./shared/lock');
 const trayState = require('./shared/tray-state');
 const nogameLib = require('./shared/nogame');
 const autostartLib = require('./shared/autostart');
+const orderLib = require('./order-ui');     // 게임 내 지시 (opt-in, user 2026-11-29)
 
 // The notice (이용 안내, notice.html - its <meta name="notice-version"> is the version): nothing
 // starts - no game reads, no window tracking, no update check - until it is agreed to.
@@ -88,6 +89,7 @@ let appMode = false;
 const APP_AFTER_MS = 3000;       // the game window must be gone this long (loading screens blink; nogame.js)
 let noGame = null;                // nogame.js: what to do while the game window cannot be found (auto-hide)
 let autostart = null;             // autostart.js: 부팅 시 자동 실행
+let orderUi = null;               // order-ui.js: 게임 내 지시 - the ☰ switch, the row menu, the cards
 // what the ☰ menu reports about syncing
 const sync = { status: 'loading', message: '', t: 0, char: null, week: null, recordAt: null, recordBy: null, feedDead: false };
 
@@ -395,7 +397,7 @@ function raise() {
   win.moveTop();
   // the update window and the notice stay above the overlay (1.6.2, user report: covered within 2 s);
   // with either up, the tooltip and a toast go back above them
-  const up = [uui && uui.keepTop(), consent.keepTop()];
+  const up = [uui && uui.keepTop(), consent.keepTop(), orderUi && orderUi.keepTop()];
   if (up.some(Boolean)) {
     for (const w of [tipWin, toast && toast.window()]) if (w && !w.isDestroyed() && w.isVisible()) w.moveTop();
   }
@@ -617,6 +619,12 @@ function startFeed() {
         if (manualRefresh) manualRefresh.started = true;
         continue;
       }
+      if (obj.type === 'order-plan') {           // 게임 내 지시: the confirmation card's numbers
+        if (orderUi) orderUi.onFeed(obj);
+        continue;
+      }
+      if (obj.type === 'order' && orderUi) orderUi.onFeed(obj);      // the order's events: toasts; the row's badge (page)
+      if (obj.type === 'snapshot' && orderUi) orderUi.onFeed(obj);
       if (obj.type === 'snapshot' && manualRefresh && manualRefresh.started) {
         refreshDone(obj.status === 'ok' ? '새로고침 완료' : `새로고침 실패 — ${STATUS_TEXT[obj.status] || obj.message || obj.status}`,
           obj.status === 'ok' ? 'info' : 'warn');
@@ -820,6 +828,7 @@ function menuItems() {
     options: [1, 0.9, 0.8, 0.7, 0.6].map((o) => ({ id: String(o), label: String(Math.round(o * 100)), on: Math.abs((cfg.opacity || 1) - o) < 0.01 })),
   });
   items.push({ type: 'sep' });
+  items.push(...(orderUi ? orderUi.menuItems() : []));     // 게임 내 지시 [switch] (+ the running order's 멈춤)
   items.push(...(uui ? uui.menuItems() : []));
   items.push({ type: 'sep' });
   // rarely used: icons in one bar, 종료 at its end (user 2026-11-27)
@@ -840,6 +849,7 @@ function menuItems() {
 function menuAct(id, opt) {
   if (id.startsWith('upd-')) return uui ? uui.menuAct(id) : false;
   if (id.startsWith('lock-')) return lock ? lock.menuAct(id, opt) : false;   // lock-release (the tray, while locked)
+  if (id.startsWith('order-')) return orderUi ? orderUi.menuAct(id) : false;  // 게임 내 지시
   switch (id) {
     case 'refresh': refreshNow(); return false;
     case 'recipes': toFeed({ cmd: 'recipes' }); return false;
@@ -872,7 +882,8 @@ function buildMenu() {                  // the tray's native menu, from the same
 
 // While a menu is up, and 300 ms after, the page ignores clicks (renderer.js blocked()).
 let ctx = null;
-function popupMenu() {
+// the ☰ menu, or another one at the pointer (an item row's right-click - order-ui.js): build() -> items, act(id, opt) -> keep open?
+function popupMenu(build = menuItems, act = menuAct) {
   if (!win || win.isDestroyed()) return;
   tipAnchor = null;
   placeTip();
@@ -882,7 +893,7 @@ function popupMenu() {
   ctx.open({
     // (beside: where the menu goes when it fits neither above nor below - next to the overlay, away from the list)
     anchor: { x: p.x, y: p.y + 6, right: cfg.align === 'right', top: p.y - 6, up: !appMode && cfg.valign === 'bottom', beside: win.getBounds() },
-    zoom, build: menuItems, act: menuAct,
+    zoom, build, act,
     onClose: () => toPage({ type: 'menu', open: false }),
   });
 }
@@ -1027,6 +1038,9 @@ ipcMain.on('ui', (_e, action, arg) => {
   } else if (action === 'height') {
     const h = Math.max(30, Math.ceil(Number(arg) || 0));   // CSS px; place() applies the zoom
     if (h !== height) { height = h; place(); }
+  } else if (action === 'row-menu') {
+    // an item row's right-click: 게임 내 지시's menu at the pointer (nothing while it is off)
+    if (orderUi && !(ctx && ctx.isOpen())) orderUi.rowMenuFor(String(arg || ''));
   } else if (action === 'update-open') {
     if (uui) uui.show();                // the band's "새로운 업데이트가 있습니다!" pill
   } else if (action === 'expanded') {
@@ -1123,6 +1137,11 @@ if (!app.requestSingleInstanceLock()) {
       title: '주간 납품 알림', source: '위젯',
       settings: () => cfg.toast, save: (p) => saveCfg({ toast: { ...cfg.toast, ...p } }),
       gameRect: gameRectDip, gameVisible, zoom: () => baseZoom, always: !!SHOT,
+    });
+    // 게임 내 지시 (order-ui.js): off until its card is agreed to; its cards read at the update window's size
+    orderUi = orderLib.create({
+      cfg: () => cfg, saveCfg, toFeed, toPage, notify, zoom: () => baseZoom, near: gameRectDip, avoid: overlayRects,
+      openMenu: (build, act) => popupMenu(build, act), title: '주간 납품 위젯',
     });
     createTipWindow();
     // 잠금 (lock.js): off the list 3 s -> dimmed, the mouse passes; shake on it to unlock

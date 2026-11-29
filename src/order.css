@@ -1,0 +1,12 @@
+/* The 게임 내 지시 cards (order.html) - on the update window's card (shared/update.css) */
+#card { word-break: keep-all; overflow-wrap: anywhere; }       /* Korean lines break between words */
+#facts { display: grid; grid-template-columns: auto 1fr; gap: 3px 12px; margin: 2px 0 10px; font-size: 12.5px; }
+#facts .k { color: #9aa0ad; white-space: nowrap; }
+#facts .v { color: #e7e3da; font-variant-numeric: tabular-nums; }
+#facts .v b { color: #fff; }
+#facts .short { color: #f5a524; }
+#facts .bad { color: #ff6b5e; }
+#facts .mats span { display: block; }
+#warn li.caution { color: #f5c06a; }
+#card > #facts { flex: none; }
+#facts[hidden] { display: none; }

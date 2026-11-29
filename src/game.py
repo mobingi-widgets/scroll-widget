@@ -1,9 +1,14 @@
 # -*- coding: utf-8 -*-
 """game.py - the widget's own client for MabinogiMobile_CLI. FREE READS ONLY.
 
-The widget only ever looks: every command it may send is in FREE_READS, and
-call() refuses anything else - above all the three paid commands
-(execute_gathering / execute_altering / execute_crafting, 정령의 날개 5 each).
+The widget only ever looks: call() sends what is in FREE_READS and refuses
+anything else - above all the three paid commands (execute_gathering /
+execute_altering / execute_crafting, 정령의 날개 5 each).
+
+게임 내 지시 (user 2026-11-29, opt-in) is being built: so far its cards read the
+game for free (orders.plan); nothing acts yet. ORDER_EDITION is its consent
+card's edition.
+
 This is a deliberate copy of the few pieces it needs from the workspace's
 tools/mmlib.py, so the program runs on its own.
 
@@ -29,6 +34,9 @@ FREE_READS = frozenset({
     "get_craftable_items",
 })
 PAID_COMMANDS = {"execute_gathering", "execute_altering", "execute_crafting"}   # only to read run logs
+# 게임 내 지시: the consent card's edition - order-ui.js ORDER_EDITION is the same number (a test compares
+# them). A new kind of order raises both, and everyone is asked again.
+ORDER_EDITION = 1
 WING = "정령의 날개"
 
 # where the game usually puts the CLI (Program Files (x86) on the usual drives); MOBINGI_CLI or PATH otherwise
@@ -40,7 +48,16 @@ EXIT_MEANING = {2: "usage_error", 3: "canceled", 4: "unknown_command", 5: "disco
 
 
 class MMError(Exception):
-    """The CLI could not deliver the command (not running, toggle off, ...)."""
+    """The CLI could not deliver the command (not running, toggle off, ...). code = its exit code;
+    5 = the connector is closed (the game's "MM AI 에이전트 활성화" off - the game turns it off after a
+    week unused - or no game): closed() says so."""
+
+    def __init__(self, message, code=None):
+        super().__init__(message)
+        self.code = code
+
+    def closed(self):
+        return self.code == 5
 
 
 class GameError(Exception):
@@ -81,26 +98,38 @@ def call(command, body=None, log=False):
     compatibility with mmlib and ignored: the widget never writes run logs.)"""
     if command not in FREE_READS:
         raise PermissionError("위젯은 무료 조회 명령만 씁니다: %s" % command)
+    data = _run(command, body)
+    if isinstance(data, dict) and data.get("error"):
+        raise GameError(data["error"], data.get("message", ""), data)
+    return data
+
+
+def _run(command, body, last=True):
+    """Send one command -> its parsed body as it came, a refusal included.
+    MMError when the CLI could not deliver it. Exit 3 (canceled: another command replaced the action)
+    is a body, not a failure to deliver. last: an empty stdout is read from the CLI's last-response.json."""
     argv = [exe(), command]
     encoded = encode_body(body)
     if encoded is not None:
         argv.append(encoded)
     proc = subprocess.run(argv, capture_output=True, **NO_WINDOW)
+    if proc.returncode == 3:
+        return {"error": "canceled", "message": "다른 명령이 이 행동을 대신함"}
     if proc.returncode != 0:
-        raise MMError("%s -> exit %d (%s)" % (command, proc.returncode, EXIT_MEANING.get(proc.returncode, "?")))
+        raise MMError("%s -> exit %d (%s)" % (command, proc.returncode, EXIT_MEANING.get(proc.returncode, "?")), proc.returncode)
     out = proc.stdout.decode("utf-8", "replace").strip()
     try:
         data = json.loads(out) if out else None
     except json.JSONDecodeError:
         data = None
     if data is None:
+        if not last:
+            raise MMError("%s -> unparseable response: %s" % (command, out[:200]))
         try:
             with open(LAST_PATH, encoding="utf-8") as fh:
                 data = json.load(fh)
         except (OSError, json.JSONDecodeError):
             raise MMError("%s -> unparseable response: %s" % (command, out[:200]))
-    if isinstance(data, dict) and data.get("error"):
-        raise GameError(data["error"], data.get("message", ""), data)
     return data
 
 

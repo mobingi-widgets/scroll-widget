@@ -317,3 +317,45 @@ def new_week(data, week):
     for c in data["chars"].values():
         for rec in c["items"].values():
             rec["bought"] = rec["used"] = rec["reported"] = 0
+
+
+# ------------------------------------------------------- crafted this week
+# <data>/scrolls_crafted.json - how many of each item a character crafted this week, by whoever
+# crafted it: the overlay's 게임 내 지시 (orders.py) and the workspace's scrolls --craft write the
+# same file, so one never makes again what the other made. Equipment never shows in get_items:
+# this is the only count of crafted gear off the tracker. A file in its own right (not in the
+# record), so the overlays that do not know it (1.11.1 and before) leave it alone.
+#   {"week": "<the record's week>", "chars": {"<key>": {"<품목>": n}}, "updated_at", "updated_by"}
+# Another week than the record's = nothing crafted yet. n counts products (crafts x per craft,
+# a floor: great-success extras are not seen).
+
+CRAFTED_PATH = paths.data("scrolls_crafted.json")
+
+
+def crafted_load(week):
+    try:
+        with open(CRAFTED_PATH, encoding="utf-8") as fh:
+            tally = json.load(fh)
+    except (OSError, ValueError):
+        tally = {}
+    if not isinstance(tally, dict) or tally.get("week") != week or not isinstance(tally.get("chars"), dict):
+        tally = {"week": week, "chars": {}}
+    return tally
+
+
+def crafted(tally, key, item):
+    return int((tally.get("chars", {}).get(key) or {}).get(item, 0) or 0)
+
+
+def crafted_add(week, key, item, n, by):
+    """Add n products of item for key this week (read, add, write right away: two writers). -> the new total."""
+    tally = crafted_load(week)
+    mine = tally["chars"].setdefault(key, {})
+    mine[item] = max(int(mine.get(item, 0) or 0) + int(n), 0)
+    tally["updated_at"] = _now()
+    tally["updated_by"] = by
+    tmp = CRAFTED_PATH + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as fh:
+        json.dump(tally, fh, ensure_ascii=False, indent=1)
+    os.replace(tmp, CRAFTED_PATH)
+    return mine[item]

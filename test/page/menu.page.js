@@ -30,7 +30,7 @@ function items({ installed = true } = {}) {
   Object.assign(uui.state(), { info: { available: false }, at: now - 60000, error: '' });
   const autostart = require(path.join(dir, 'src', 'shared', 'autostart.js')).create({ name: 'test', installed: () => installed, exe: () => 'x.exe', want: () => false,
     save: () => {}, login: { get: () => ({ launchItems: [] }), set: () => {} } });
-  const stand = { cfg, toast, uui, autostart, lock: { topItems: () => [] }, appMode: false, problems: () => [] };
+  const stand = { cfg, toast, uui, autostart, orderUi: null, lock: { topItems: () => [] }, appMode: false, problems: () => [] };
   if (scanner) Object.assign(stand, { scan: { okAt: now - 20000, paused: false, busy: false, nextAt: now + 40000, error: '' }, state: { src: { name: '예시 갤러리' } } });
   else Object.assign(stand, { sync: { week: '2026-11-26', status: 'ok', t: now / 1000 - 20, char: null, feedDead: false, wingsReset: null } });
   const src = fs.readFileSync(path.join(dir, 'src', 'main.js'), 'utf8');
