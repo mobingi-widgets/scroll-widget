@@ -137,14 +137,15 @@ for (const [app, dir] of [['widget', scanDir]]) {
   const toastWin = new FakeWin({ title: 'toast' });
   const stand = { win: ov, appMode: false, ctx: { isOpen: () => false }, tipWin: tip, toast: { window: () => toastWin },
     uui, consent, authorsUi: { keepTop: () => false }, orderUi: { keepTop: () => false }, agentUi: { keepTop: () => false }, logUi: { keepTop: () => false } };
-  const { api } = load(path.join(dir, 'src', 'main.js'), ['raise'], stand);
+  const { api } = load(path.join(dir, 'src', 'main.js'), ['raise', 'raiseDialogs'], stand);
   order.length = 0;
   api.raise();
   check(`${app} raise(): overlay, then the update window, then the notice above it`, JSON.stringify(order) === '["overlay","update","notice"]', JSON.stringify(order));
   tip.visible = true; toastWin.visible = true;
   order.length = 0;
   api.raise();
-  check(`${app} raise(): ...and a tooltip / toast back above them`, JSON.stringify(order) === '["overlay","update","notice","tooltip","toast"]', JSON.stringify(order));
+  // the layers (user 2026-11-30): dialogs > toasts > the overlay - the tooltip / toast above the overlay, below the dialogs
+  check(`${app} raise(): ...a tooltip / toast above the overlay, the dialogs above them`, JSON.stringify(order) === '["overlay","tooltip","toast","update","notice"]', JSON.stringify(order));
   stand.ctx.isOpen = () => true;
 }
 nw.close();
@@ -154,16 +155,16 @@ for (const [app, dir] of [['widget', scanDir]]) {
   const ov = new FakeWin({ title: 'overlay' }); ov.visible = true;
   const tip = new FakeWin({ title: 'tooltip' }); tip.visible = true;
   const agentUi = { keepTop: () => false };
-  const { api } = load(path.join(dir, 'src', 'main.js'), ['raise'], { win: ov, appMode: false, ctx: { isOpen: () => false }, tipWin: tip,
+  const { api } = load(path.join(dir, 'src', 'main.js'), ['raise', 'raiseDialogs'], { win: ov, appMode: false, ctx: { isOpen: () => false }, tipWin: tip,
     toast: { window: () => null }, uui, consent, authorsUi: { keepTop: () => false }, orderUi: { keepTop: () => false }, agentUi, logUi: null });
   order.length = 0;
   api.raise();
-  check(`${app} raise(): with nothing up -> only the overlay, as before`, JSON.stringify(order) === '["overlay"]', JSON.stringify(order));
+  check(`${app} raise(): no dialog up -> the overlay, its tooltip above it`, JSON.stringify(order) === '["overlay","tooltip"]', JSON.stringify(order));
   // the AI 에이전트 연결 card up (2026-11-29): kept above the overlay, the tooltip back above it
   agentUi.keepTop = () => { order.push('agent'); return true; };
   order.length = 0;
   api.raise();
-  check(`${app} raise(): the AI 에이전트 연결 card up -> above the overlay, the tooltip above it`, JSON.stringify(order) === '["overlay","agent","tooltip"]', JSON.stringify(order));
+  check(`${app} raise(): the AI 에이전트 연결 card up -> above the overlay and its tooltip`, JSON.stringify(order) === '["overlay","tooltip","agent"]', JSON.stringify(order));
 }
 // ---- 베타 받기 (2026-11-28): the switch opens its card first - from the menu and from the tray - 취소 or closing keeps
 // it off, 동의하고 켜기 turns it on with the time; off at once, no card

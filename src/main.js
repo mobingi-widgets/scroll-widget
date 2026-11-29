@@ -485,12 +485,15 @@ function raise() {
   if (!win || win.isDestroyed() || !win.isVisible() || appMode) return;
   win.setAlwaysOnTop(true, 'screen-saver');
   win.moveTop();
-  // the update window and the notice stay above the overlay (1.6.2, user report: covered within 2 s);
-  // with either up, the tooltip and a toast go back above them (the AI 에이전트 연결 card too)
-  const up = [uui && uui.keepTop(), consent.keepTop(), orderUi && orderUi.keepTop(), agentUi && agentUi.keepTop(), logUi && logUi.keepTop()];
-  if (up.some(Boolean)) {
-    for (const w of [tipWin, toast && toast.window()]) if (w && !w.isDestroyed() && w.isVisible()) w.moveTop();
-  }
+  for (const w of [tipWin, toast && toast.window()]) if (w && !w.isDestroyed() && w.isVisible()) w.moveTop();
+  raiseDialogs();
+}
+// The layers (user 2026-11-30): dialogs > toasts > the overlay. The overlay is the game's, a toast hangs on the game, a
+// dialog is the overlay's own settings - a 확인 / 취소 card under a toast read wrong. So: the overlay, then its tooltip
+// and a toast, then whatever dialog is up (keepTop each); a toast that comes up meanwhile puts them back (toast-ui under).
+function raiseDialogs() {
+  // the update window, the notice, the order cards, the AI 에이전트 연결 card, 앱 로그 (1.6.2: covered within 2 s otherwise)
+  for (const d of [uui, consent, orderUi, agentUi, logUi]) if (d) d.keepTop();
 }
 
 // What a dialog of ours (update window, notice) opens clear of (1.9.2 / 1.6.2, user report: it went under
@@ -1277,6 +1280,7 @@ if (!app.requestSingleInstanceLock()) {
     createWindow();
     starting = false;                  // from here, closing the last window quits
     toast = toastLib.create({
+      under: raiseDialogs,               // (dialogs > toasts - user 2026-11-30)
       title: '주간 납품 알림', source: '위젯',
       settings: () => cfg.toast, save: (p) => saveCfg({ toast: { ...cfg.toast, ...p } }),
       gameRect: gameRectDip, gameVisible, zoom: () => baseZoom, always: !!SHOT,
