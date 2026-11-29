@@ -1,8 +1,7 @@
 // 창고 tab (user 2026-11-29), what is seen, offscreen - no game: the numbers are feed.store_view's own, on made-up
 // stock in a temp folder (python), before and after 합금강괴 is bought at the auction:
-// - the tabs: 품목 · 캐릭 · 재료 · 창고 · 스킬 · 기록 (the 스킬 tab stays - it keeps the week's EXP gains), six on one
-//   line with no label cut, from the narrowest width to the default, 글자 100 % and 150 % (pictures); a red dot on the
-//   창고 tab while something storable sits in the bag or character storage, none when all is in account storage
+// - 창고 is a tab of the character mode (품목 · 재료 · 창고 · 기록); a red dot on it while something storable sits in
+//   the bag or character storage, none when all is in account storage
 // - the table: 재료 · 인벤 · 창고 · 계정 · 비축; a red dot on those rows; 연금술 부스러기 greyed (not storable);
 //   over 100 % shown as it is
 // - the auction switches: a click says which (main.js keeps it); bought, 강철괴's need drops (its % rises)
@@ -60,25 +59,10 @@ app.whenReady().then(async () => {
     const demo = JSON.parse(fs.readFileSync(path.join(ROOT, 'docs', 'demo-snapshot.json'), 'utf8'));
     const show = async (store) => { ov.webContents.send('feed', { ...demo, store }); await wait(250); };
     await show(V.before);
-    t.check('the tabs: 품목 · 캐릭 · 재료 · 창고 · 스킬 · 기록', /^품목,캐릭,재료[^,]*,창고,스킬,기록$/.test((await js("[...document.querySelectorAll('#ptabs button')].map((b) => b.textContent)")).join(',')));
+    // the 창고 tab is the character mode's (modes.page.js checks the modes and the tab lines' fit)
+    t.check('the character mode\'s tabs: 품목 · 재료 · 창고 · 기록', (await js("[...document.querySelectorAll('#ptabs button')].filter((b) => b.offsetParent !== null || getComputedStyle(b).display !== 'none').map((b) => b.textContent.replace(/\\s/g, ''))")).join(',') === '품목,재료,창고,기록');
     await js("window.__setExpanded(true); document.querySelector('[data-tab=store]').click()");
     await wait(300);
-    // six tabs on one line, no label cut (they never wrap: a cut label is the overflow) - narrowest (180) and default
-    // (278) widths, 글자 100 % / 150 % (배율 zooms the whole page alike, so it changes nothing here)
-    for (const [w, text] of [[180, 1], [180, 1.5], [278, 1], [278, 1.5]]) {
-      ov.setContentSize(w, 760);
-      ov.webContents.send('feed', { type: 'window', text: text * 100, align: 'left', expanded: true });
-      await wait(250);
-      const m = await js("(() => { const bs = [...document.querySelectorAll('#ptabs button')]; const top = new Set(bs.map((b) => Math.round(b.getBoundingClientRect().top))); return { lines: top.size, cut: bs.filter((b) => b.scrollWidth > b.clientWidth + 1).map((b) => b.textContent) }; })()");
-      // strict at the default (278, 100 %); the narrowest width or 150 % may cut a label for now (six tabs and 재료·전 -
-      // the mode split that comes next leaves 4-5 tabs): recorded, the picture kept
-      if (w === 278 && text === 1) t.check(`tabs at width ${w}, 글자 ${text * 100}%: one line, no label cut`, m.lines === 1 && m.cut.length === 0, JSON.stringify(m));
-      else t.check(`tabs at width ${w}, 글자 ${text * 100}%: one line (cut: ${m.cut.join(' ') || 'none'})`, m.lines === 1, JSON.stringify(m));
-      fs.writeFileSync(path.join(out, `tabs-${w}-${text * 100}.png`), (await ov.webContents.capturePage({ x: 0, y: 0, width: w, height: 140 })).toPNG());
-    }
-    ov.setContentSize(330, 760);
-    ov.webContents.send('feed', { type: 'window', text: 100, align: 'left', expanded: true });
-    await wait(200);
     t.check('a red dot on the tab (something storable in the bag / character storage)', await js("document.querySelector('[data-tab=store]').classList.contains('dotted') && !!document.querySelector('[data-tab=store] .rdot')"));
     const rows = await js("[...document.querySelectorAll('#tab-store tr')].slice(1).map((tr) => ({ name: tr.cells[0].textContent, dot: !!tr.querySelector('.rdot'), quiet: tr.classList.contains('quiet'), cells: [...tr.cells].slice(1).map((c) => c.textContent) }))");
     const by = Object.fromEntries(rows.map((r) => [r.name, r]));

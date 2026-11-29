@@ -96,12 +96,45 @@ back = ws.load()
 check("widget.py undo takes the automatic roll back (week 11-26, reported 1)", p.returncode == 0 and back["week"] == "2026-11-26"
       and back["chars"]["k"]["items"]["론 엣지소드S"]["reported"] == 1, (p.stdout + p.stderr).decode("utf-8", "replace")[:200])
 
+# scrolls carry over, unreported started quests are dropped (user 2026-11-29)
+d = record()                                   # 론 엣지소드S: bought 3 · used 3 · reported 1 · bag 2
+d["chars"]["k"]["items"]["크레센트 엣지소드"] = {"bought": 3, "used": 1, "reported": 0, "bag": 2}
+check("unreported_used: a used scroll and no report -> its quest is at stake", ws.unreported_used(d) == [("k", "크레센트 엣지소드")])
+ws.new_week(d, "2026-11-30")
+cr = d["chars"]["k"]["items"]["크레센트 엣지소드"]
+check("new_week: the bag's scrolls carry over (carried 2), counts 0", cr["carried"] == 2 and cr["bought"] == cr["used"] == cr["reported"] == 0)
+check("have_scrolls: bought + carried (2 usable before buying any)", ws.have_scrolls(cr) == 2)
+comp = ws.completion(d, ["크레센트 엣지소드"])
+check("completion: the carried scrolls count as had (2/3)", comp["chars"]["k"]["bought"] == 2, json.dumps(comp["chars"]["k"]))
+m2 = {"version": 2, "week": "w", "goals": {}, "chars": {"a": {"name": "a", "last_seen": None, "fp": {"weight": 1, "job": "x"}, "items": {"x": {"bought": 0, "used": 0, "reported": 0, "carried": 2, "bag": 2}}},
+                                                      "b": {"name": "b", "last_seen": None, "fp": {"weight": 1, "job": "x"}, "items": {}}}}
+ws.merge(m2, "a", "b")
+check("merge: carried goes with the others", m2["chars"]["b"]["items"]["x"]["carried"] == 2)
+check("reset_soon: Sun 23:59 no (6 h 01 m), Mon 00:00 / 05:59 yes, 06:00 no", not ws.reset_soon(kst(2026, 11, 29, 23, 59)) and ws.reset_soon(kst(2026, 11, 30, 0, 0))
+      and ws.reset_soon(kst(2026, 11, 30, 5, 59)) and not ws.reset_soon(kst(2026, 11, 30, 6, 0)))
+r = record()
+r["chars"]["k"]["items"]["크레센트 엣지소드"] = {"bought": 3, "used": 1, "reported": 0, "bag": 2}
+risk = feed.at_risk(r, "k", kst(2026, 11, 30, 3, 0))
+check("at_risk 3 h before: this character's started, unreported quest, 3 hours", risk and risk["mine"] == ["크레센트 엣지소드"] and risk["count"] == 1 and risk["hours"] == 3.0, json.dumps(risk, ensure_ascii=False))
+check("...not near the reset: none", feed.at_risk(r, "k", kst(2026, 11, 29, 12, 0)) is None)
+ws.save(r, "test")
+emitted.clear()
+feed.roll_week(r, kst(2026, 11, 30, 6, 0))
+with open(ws.EDITS_PATH, encoding="utf-8") as fh:
+    entry = [json.loads(x) for x in fh][-1]
+check("the roll: the dropped quest logged (lost), the toast says so and that scrolls carry over",
+      entry.get("lost") == [["시험", "크레센트 엣지소드"]] and any("지난주 미보고 1건은 사라짐" in e.get("text", "") and "이월" in e.get("text", "") for e in emitted),
+      json.dumps([entry.get("lost"), [e.get("text") for e in emitted]], ensure_ascii=False))
+
 # the wings day (and the automatic check's "new day"): from the game's daily reset, 06:00 Korean time when unset
 wt = feed.WingsTracker()
 wt.data["reset"] = None
 check("wings day, unset: 06:00 KST (Mon 05:59 -> Sunday's, 06:00 -> Monday's)", wt.day(kst(2026, 11, 30, 5, 59)) == "2026-11-29" and wt.day(kst(2026, 11, 30, 6, 0)) == "2026-11-30")
+check("...and the tooltip is told 06:00 (it said '미정 — 자정으로 셉니다' while counting from 06:00)",
+      wt.summary({"chars": {}}, "k", kst(2026, 11, 30, 7, 0))["reset"] == "06:00")
 wt.data["reset"] = "00:00"
-check("...a time set by the user stays (00:00: Mon 05:59 -> Monday's)", wt.day(kst(2026, 11, 30, 5, 59)) == "2026-11-30")
+check("...a time set by the user stays (00:00: Mon 05:59 -> Monday's)", wt.day(kst(2026, 11, 30, 5, 59)) == "2026-11-30"
+      and wt.summary({"chars": {}}, "k", kst(2026, 11, 30, 7, 0))["reset"] == "00:00")
 wt.data["reset"] = None
 probe2 = ("import sys; sys.path.insert(0, %r); import feed; w = feed.WingsTracker(); w.data['reset'] = None; "
           "print(w.day(%r), w.day(%r))") % (os.path.join(W, "src"), kst(2026, 11, 30, 5, 59), kst(2026, 11, 30, 6, 0))

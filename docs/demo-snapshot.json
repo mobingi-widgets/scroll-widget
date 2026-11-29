@@ -142,7 +142,79 @@
    ],
    "steps": 14,
    "steps_total": 14,
-   "edits": 2
+   "edits": 2,
+   "per": {
+    "론 엣지소드S": [
+     3,
+     3,
+     1
+    ],
+    "크레센트 엣지소드": [
+     3,
+     3,
+     1
+    ],
+    "라이트 크로스보우S": [
+     3,
+     3,
+     1
+    ],
+    "그랜드 크로스보우": [
+     3,
+     3,
+     1
+    ],
+    "로터스 힐링 완드": [
+     3,
+     3,
+     1
+    ],
+    "마블 힐링 완드S": [
+     3,
+     3,
+     1
+    ],
+    "사슬 갑옷 신발": [
+     3,
+     3,
+     1
+    ],
+    "비늘 갑옷 신발S": [
+     3,
+     3,
+     1
+    ],
+    "두꺼운 가죽 갑옷 신발": [
+     3,
+     3,
+     1
+    ],
+    "가죽 갑옷 신발S": [
+     3,
+     3,
+     1
+    ],
+    "두꺼운 전투복 신발": [
+     3,
+     3,
+     1
+    ],
+    "전투복 신발S": [
+     3,
+     3,
+     1
+    ],
+    "전문 캠프파이어 키트": [
+     3,
+     3,
+     1
+    ],
+    "마법 유탄 부품": [
+     3,
+     3,
+     1
+    ]
+   }
   },
   {
    "key": "1280|음유시인",
@@ -211,7 +283,79 @@
    ],
    "steps": 0,
    "steps_total": 14,
-   "edits": 0
+   "edits": 0,
+   "per": {
+    "론 엣지소드S": [
+     3,
+     1,
+     1
+    ],
+    "크레센트 엣지소드": [
+     3,
+     3,
+     0
+    ],
+    "라이트 크로스보우S": [
+     3,
+     3,
+     0
+    ],
+    "그랜드 크로스보우": [
+     3,
+     1,
+     0
+    ],
+    "로터스 힐링 완드": [
+     3,
+     3,
+     1
+    ],
+    "마블 힐링 완드S": [
+     3,
+     3,
+     0
+    ],
+    "사슬 갑옷 신발": [
+     3,
+     1,
+     0
+    ],
+    "비늘 갑옷 신발S": [
+     3,
+     3,
+     0
+    ],
+    "두꺼운 가죽 갑옷 신발": [
+     3,
+     3,
+     1
+    ],
+    "가죽 갑옷 신발S": [
+     3,
+     1,
+     0
+    ],
+    "두꺼운 전투복 신발": [
+     3,
+     3,
+     0
+    ],
+    "전투복 신발S": [
+     3,
+     3,
+     0
+    ],
+    "전문 캠프파이어 키트": [
+     3,
+     1,
+     1
+    ],
+    "마법 유탄 부품": [
+     3,
+     3,
+     0
+    ]
+   }
   }
  ],
  "progress": {
@@ -1398,5 +1542,177 @@
  ],
  "wings_spent_today": 150,
  "status": "ok",
- "message": ""
+ "message": "",
+ "store": {
+  "rows": [
+   {
+    "name": "마법 유탄 부품",
+    "level": 0,
+    "inv": 0,
+    "char": 0,
+    "acc": 90,
+    "held": 90,
+    "need": 180,
+    "ratio": 0.5,
+    "storable": true,
+    "note": null,
+    "dot": false,
+    "bought": false,
+    "shared": true,
+    "others": []
+   },
+   {
+    "name": "전문 캠프파이어 키트",
+    "level": 0,
+    "inv": 2,
+    "char": 0,
+    "acc": 30,
+    "held": 32,
+    "need": 54,
+    "ratio": 0.593,
+    "storable": true,
+    "note": null,
+    "dot": true,
+    "bought": false,
+    "shared": true,
+    "others": []
+   },
+   {
+    "name": "마나석",
+    "level": 1,
+    "inv": 0,
+    "char": 0,
+    "acc": 260,
+    "held": 260,
+    "need": 108,
+    "ratio": 2.407,
+    "storable": true,
+    "note": null,
+    "dot": false,
+    "bought": false,
+    "shared": false,
+    "others": []
+   },
+   {
+    "name": "합금강괴",
+    "level": 1,
+    "inv": 0,
+    "char": 3,
+    "acc": 40,
+    "held": 43,
+    "need": 72,
+    "ratio": 0.597,
+    "storable": true,
+    "note": null,
+    "dot": true,
+    "bought": false,
+    "shared": false,
+    "others": []
+   },
+   {
+    "name": "강철괴",
+    "level": 1,
+    "inv": 40,
+    "char": 0,
+    "acc": 600,
+    "held": 640,
+    "need": 252,
+    "ratio": 2.54,
+    "storable": true,
+    "note": null,
+    "dot": true,
+    "bought": false,
+    "shared": false,
+    "others": []
+   },
+   {
+    "name": "상급 목재",
+    "level": 1,
+    "inv": 0,
+    "char": 0,
+    "acc": 55,
+    "held": 55,
+    "need": 90,
+    "ratio": 0.611,
+    "storable": true,
+    "note": null,
+    "dot": false,
+    "bought": false,
+    "shared": false,
+    "others": []
+   },
+   {
+    "name": "목재+",
+    "level": 2,
+    "inv": 0,
+    "char": 0,
+    "acc": 0,
+    "held": 0,
+    "need": 270,
+    "ratio": 0.0,
+    "storable": true,
+    "note": null,
+    "dot": false,
+    "bought": false,
+    "shared": false,
+    "others": []
+   },
+   {
+    "name": "석탄",
+    "level": 2,
+    "inv": 300,
+    "char": 0,
+    "acc": 0,
+    "held": 300,
+    "need": 528,
+    "ratio": 0.568,
+    "storable": true,
+    "note": null,
+    "dot": true,
+    "bought": false,
+    "shared": false,
+    "others": []
+   },
+   {
+    "name": "철 광석",
+    "level": 3,
+    "inv": 0,
+    "char": 0,
+    "acc": 400,
+    "held": 400,
+    "need": 840,
+    "ratio": 0.476,
+    "storable": true,
+    "note": null,
+    "dot": false,
+    "bought": false,
+    "shared": false,
+    "others": []
+   },
+   {
+    "name": "연금술 부스러기",
+    "level": 1,
+    "inv": 5,
+    "char": 0,
+    "acc": 0,
+    "held": 5,
+    "need": 36,
+    "ratio": 0.139,
+    "storable": false,
+    "note": "보관 불가",
+    "dot": false,
+    "bought": false,
+    "shared": false,
+    "others": []
+   }
+  ],
+  "dot": true,
+  "bought": [],
+  "auction": [
+   "합금강괴",
+   "상급 옷감",
+   "상급 가죽"
+  ],
+  "target": 6
+ }
 }

@@ -233,15 +233,14 @@ function wingsChip() {
   const ch = chip('', c.net > 0 ? 'green' : c.net < 0 ? 'red' : '');
   ch.append(wingIcon(), span('num', ` ${sign(c.net)}`));
   setTip(ch, {
-    title: '정령의 날개', sub: `${c.name} · 오늘 ${W.reset ? `(${W.reset}~)` : '(자정~)'}`,
+    title: '정령의 날개', sub: `${c.name} · 오늘 (${W.reset || '06:00'}~)`,
     rows: [['획득', sign(c.gain), 'good'], ['게임 내 사용', sign(-c.game), 'bad'], ['에이전트 사용', sign(-c.agent), 'warn'],
       ['부재 중 변화', sign(c.away), 'dim'], ['순', sign(c.net), (c.net >= 0 ? 'good' : 'bad') + ' strong'], ['잔액', fmt(c.balance)]],
     spark: W.week && W.week.length > 1 ? { values: W.week.map((d) => d.net), labels: W.week.map((d) => d.day.slice(8)), current: true } : null,
     more: {
       table: { head: ['캐릭터', '오늘', '잔액'], align: ['l', 'r', 'r'],
         rows: W.chars.map((x) => [(x.current ? '◆ ' : '') + x.name, [sign(x.net), x.net >= 0 ? 'good' : 'bad'], fmt(x.balance)]) },
-      note: (W.reset ? '' : '하루 경계 미정 — 자정으로 셉니다 (☰ → 날개 하루)\n') +
-        '같은 1분 안의 획득과 사용은 서로 상쇄됩니다',
+      note: '같은 1분 안의 획득과 사용은 서로 상쇄됩니다',
     },
   });
   return ch;
@@ -462,7 +461,8 @@ function drawCompact() {
   if (ch) {
     pill.textContent = ch.named === false ? `${ch.job} ✎` : ch.name;
     pill.classList.toggle('unnamed', ch.named === false);
-    pill.title = `${ch.name}\n${ch.job || '?'} · 가방 ${fmt(ch.weight)} · 전투력 ${fmt(ch.combat)}\n클릭: 이름 ${ch.named === false ? '붙이기' : '바꾸기'}`;
+    pill.title = `${ch.name}\n${ch.job || '?'} · 가방 ${fmt(ch.weight)} · 전투력 ${fmt(ch.combat)}\n클릭: 이 캐릭터(품목 · 재료 · 창고 · 기록) · 다시 누르면 접기
+우클릭: 이름 ${ch.named === false ? '붙이기' : '바꾸기'}`;
   } else {
     pill.textContent = '확인 중';
     pill.title = '접속한 캐릭터를 읽는 중';
@@ -699,10 +699,22 @@ function autoBanners(box) {
   }
 }
 
+// before the weekly reset (Monday 06:00 Korean time): this character's started, unreported quests - the game drops them
+function riskBanner(box) {
+  const R = snap && snap.at_risk;
+  if (!R || !R.mine || !R.mine.length) return;
+  const d = el('div', 'ask');
+  d.append(chip(`사라질 퀘스트 ${R.mine.length}`, 'yellow',
+    `월 06:00(한국 시간)에 사라집니다 — 약 ${R.hours}시간 남음\n스크롤을 쓰고 아직 보고하지 않은 품목:\n${R.mine.join('\n')}` +
+    (R.count > R.mine.length ? `\n다른 캐릭터까지 ${R.count}건 (계정 → 품목에 !)` : '')));
+  box.appendChild(d);
+}
+
 function drawAsks() {
   const box = $('banners');
   box.replaceChildren();
   charPrompts(box);
+  riskBanner(box);
   autoBanners(box);
   for (const item of asks) {
     const d = el('div', 'ask');
@@ -748,11 +760,13 @@ function drawChars() {
 
 // one badge for where an item stands this week
 function stageChip(i) {
-  const tip = [`${i.item}`, `구매 ${i.bought}/${PER} · 사용 ${i.used}/${PER} · 보고 ${i.reported}/${i.quests}`, `퀘스트 요구 ${i.goal}개`];
+  // scrolls carried over from last week count (the game keeps them - user 2026-11-29): usable = bought + carried
+  const have = i.bought + (i.carried || 0);
+  const tip = [`${i.item}`, `구매 ${i.bought}${i.carried ? ` + 이월 ${i.carried}` : ''}/${PER} · 사용 ${i.used}/${PER} · 보고 ${i.reported}/${i.quests}`, `퀘스트 요구 ${i.goal}개`];
   const t = tip.join('\n');
   // only what our own record knows; the quest's 보유 n/6 and 보고 대기 are on the game tracker
   if (i.state === 'done') return chip('✓', 'green', t);
-  if (i.bought < PER) return chip(`구 ${i.bought}/${PER}`, 'red', t);
+  if (have < PER) return chip(`구 ${have}/${PER}`, 'red', t);
   if (i.used < PER) return chip(`사 ${i.used}/${PER}`, 'yellow', t + '\n스크롤을 아직 덜 씀');
   return null;   // bought and used, waiting for the report: the −/+ already says it
 }
@@ -805,7 +819,8 @@ function drawItems() {
     const name = span('name hit', i.item);
     // where the count it holds comes from (user 2026-11-29: equipment never shows in the game's item list)
     const from = { tracker: '트래커', stock: '가방·창고', crafted: '이번 주 제작 기록(위젯·에이전트·손 입력)' }[i.have_from];
-    name.title = `${i.item}\n판매: ${i.town || '미기록'}` + (from && i.count != null ? `\n보유 ${fmt(i.count)} — ${from}` : '') + '\n클릭: 재료 보기';
+    name.title = `${i.item}\n판매: ${i.town || '미기록'}` + (from && i.count != null ? `\n보유 ${fmt(i.count)} — ${from}` : '')
+      + (i.carried ? `\n지난주에서 이월한 스크롤 ${i.carried}장` : '') + '\n클릭: 재료 보기';
     name.onclick = () => {
       if (open.has(i.item)) open.delete(i.item); else open.add(i.item);
       saveJSON('open', [...open]);
@@ -847,16 +862,17 @@ function drawItems() {
 
 // 재료 tab: the logged-in character, or every character's remaining quests (what the
 // main has to gather / move to account storage). The band's 부족 badge follows it.
-let matsMode = loadJSON('matsMode', 'all');
+// The two modes (user 2026-11-29): 계정 (every character) and the logged-in character, each with its tabs. The 재료
+// tab is this character's in one and everyone's in the other - the mode says which (it used to flip on a second click).
+let mode = loadJSON('mode', 'char') === 'account' ? 'account' : 'char';
+let matsMode = mode === 'char' ? 'cur' : 'all';
 
-// The mode switch is the 재료 tab itself (no extra row - user, 2026-11-27): the label
-// says which (재료·전 / 재료·나) and clicking the tab while it is open flips it.
 function matsTabLabel() {
   const b = document.querySelector('#ptabs button[data-tab="mats"]');
   if (!b) return;
   const target = snap && snap.overall ? snap.overall.target : 1;
-  b.textContent = matsMode === 'all' ? '재료·전' : '재료·나';
-  b.title = (matsMode === 'all' ? `${target}캐릭 전체` : '접속 캐릭터') + '\n열린 탭을 다시 누르면 전환';
+  b.textContent = '재료';
+  b.title = matsMode === 'all' ? `${target}캐릭 전체 — 남은 퀘스트의 재료, 본캐가 캘 것 · 계정 창고로 옮길 것` : '이 캐릭터 — 남은 제작의 재료 (창고 포함)';
 }
 
 function drawMats() {
@@ -963,6 +979,64 @@ function ledgerRow(r, mode, mainKnown) {
   return tr;
 }
 
+// -------------------------------------------------------------------- grid
+
+// 계정 mode's 품목 (user 2026-11-29): the 14 items x every character - who has not reported what yet. A cell: ✓ reported
+// all its quests, n = quests left, ? = a character not seen this week (chars_target counts it); the rest in tooltips.
+// a column head: the name's first two letters - its first and last when two names start alike (캐릭터A · 캐릭터B -> 캐A · 캐B)
+function shortNames(names) {
+  const two = names.map((n) => [...String(n || '?')].slice(0, 2).join(''));
+  return names.map((n, i) => {
+    const s = [...String(n || '?')];
+    return s.length > 2 && two.filter((x) => x === two[i]).length > 1 ? s[0] + s[s.length - 1] : two[i];
+  });
+}
+function drawGrid() {
+  const box = $('tab-grid');
+  box.replaceChildren();
+  const chars = snap.chars || [];
+  const O = snap.overall || {};
+  const Q = O.quests_per_item || 1;
+  const unseen = Math.max((O.target || chars.length) - chars.length, 0);
+  if (!chars.length && !unseen) { box.appendChild(el('div', 'empty', '아직 본 캐릭터 없음')); return; }
+  const t = el('table', 'grid');
+  const h = el('tr');
+  const first = el('th', '', '품목');
+  first.title = `✓ = 이번 주 보고 끝 · 숫자 = 남은 보고 · ? = 이번 주 아직 안 본 캐릭터\n품목당 보고 ${Q}건`;
+  h.appendChild(first);
+  const heads = shortNames(chars.map((c) => c.name));
+  for (const [i, c] of chars.entries()) {
+    const th = el('th', `c${c.current ? ' cur' : ''}`, heads[i]);
+    th.title = `${c.name}${c.current ? ' (접속 중)' : ''}\n보고 ${c.reported}/${c.report_want}건 · 구매 ${c.bought}/${c.want} · 사용 ${c.used}/${c.want}`;
+    h.appendChild(th);
+  }
+  for (let k = 0; k < unseen; k += 1) {
+    const th = el('th', 'c unseen', '?');
+    th.title = '이번 주 아직 안 본 캐릭터 — 14품목 모두 남은 것으로 셉니다';
+    h.appendChild(th);
+  }
+  t.appendChild(h);
+  for (const i of snap.items || []) {
+    const tr = el('tr');
+    const n = el('td', 'nw');
+    n.append(glyph(i.skill, 'row'), i.item);
+    n.title = `${i.item} · ${i.skill}\n판매: ${i.town || '미기록'}`;
+    tr.appendChild(n);
+    const risk = (snap.at_risk && snap.at_risk.chars) || {};
+    for (const c of chars) {
+      const [b, u, r] = (c.per && c.per[i.item]) || [0, 0, 0];
+      const left = Math.max(Q - r, 0);
+      const lose = (risk[c.key] || []).includes(i.item);     // started, not reported, the reset is near
+      const td = el('td', `c${left ? '' : ' done'}${c.current ? ' cur' : ''}${lose ? ' risk' : ''}`, lose ? '!' : left ? String(left) : '✓');
+      td.title = `${c.name} · ${i.item}\n보고 ${r}/${Q} · 구매 ${b}/${PER} · 사용 ${u}/${PER}` + (lose ? '\n월 06:00에 사라짐 — 보고 전' : '');
+      tr.appendChild(td);
+    }
+    for (let k = 0; k < unseen; k += 1) tr.appendChild(el('td', 'c unseen', '?'));
+    t.appendChild(tr);
+  }
+  box.appendChild(t);
+}
+
 // ------------------------------------------------------------------ skills
 
 function drawSkills() {
@@ -1000,6 +1074,7 @@ function drawStore() {
     // the tab's dot: an inline dot after its label (a positioned ::after squashed the button's label - 2026-11-29)
     tabBtn.classList.toggle('dotted', !!(S && S.dot));     // (not 'rdot': that is the dot's own class)
     tabBtn.replaceChildren('창고', ...(S && S.dot ? [span('rdot tabdot')] : []));
+    modeDots();
     tabBtn.title = S && S.dot ? '창고 — 계정 창고로 옮길 수 있는 재료가 가방·캐릭터 창고에 있음' : '창고 — 인벤 · 캐릭터 창고 · 계정 창고 · 비축율';
   }
   if (!S) { box.appendChild(el('div', 'empty', '레시피 읽는 중')); return; }
@@ -1076,6 +1151,7 @@ function draw() {
   if (!editing) drawAsks();
   drawItems();
   drawChars();
+  drawGrid();
   drawMats();
   drawStore();
   drawSkills();
@@ -1085,6 +1161,7 @@ function draw() {
 function setExpanded(on) {
   document.body.classList.toggle('expanded', on);
   window.widget.ui('expanded', on);
+  modeDots();
 }
 window.__setExpanded = setExpanded;   // used by the screenshot check
 
@@ -1127,6 +1204,7 @@ window.widget.onFeed((d) => {
     if (!t || Date.now() - t > 180000) { asks.add(d.item); drawAsks(); }
   } else if (d.type === 'window') {
     document.body.classList.toggle('expanded', !!d.expanded);
+    modeDots();
     document.body.classList.toggle('left', d.align !== 'right');
     document.body.classList.toggle('wbar-left', d.wside === 'left');
     document.body.classList.toggle('wbar-right', d.wside !== 'left');
@@ -1189,22 +1267,50 @@ window.widget.onFeed((d) => {
   }
 });
 
-for (const b of document.querySelectorAll('#ptabs button')) {
-  b.onclick = () => {
-    // the open 재료 tab, clicked again, flips 전체 <-> 접속 캐릭터
-    if (b.dataset.tab === 'mats' && b.classList.contains('on')) {
-      matsMode = matsMode === 'all' ? 'cur' : 'all';
-      saveJSON('matsMode', matsMode);
-      if (snap) { drawMats(); drawCompact(); } else matsTabLabel();
-      return;
-    }
-    for (const x of document.querySelectorAll('#ptabs button')) x.classList.toggle('on', x === b);
-    for (const tab of document.querySelectorAll('.tab')) tab.classList.toggle('on', tab.id === 'tab-' + b.dataset.tab);
-    saveJSON('tab', b.dataset.tab);
-    fitTab();
-  };
+// a tab of the open mode, and the last one of each mode kept (tab.char / tab.account)
+const inMode = (b, m) => (b.dataset.modes || '').split(' ').includes(m);
+function openTab(name) {
+  const b = [...document.querySelectorAll('#ptabs button')].find((x) => x.dataset.tab === name && inMode(x, mode))
+    || [...document.querySelectorAll('#ptabs button')].find((x) => inMode(x, mode));
+  for (const x of document.querySelectorAll('#ptabs button')) x.classList.toggle('on', x === b);
+  for (const tab of document.querySelectorAll('.tab')) tab.classList.toggle('on', tab.id === 'tab-' + b.dataset.tab);
+  saveJSON(`tab.${mode}`, b.dataset.tab);
+  fitTab();
+  // the stock right away when a tab that shows it opens (개발담당 2's quick stock - the feed takes 'stock' then)
+  if (b.dataset.tab === 'store' || b.dataset.tab === 'mats') window.widget.cmd({ cmd: 'stock' });
 }
-document.querySelector(`#ptabs button[data-tab="${loadJSON('tab', 'items')}"]`)?.click();
+for (const b of document.querySelectorAll('#ptabs button')) b.onclick = () => openTab(b.dataset.tab);
+
+// a mode: its tabs (the one it had last), its 재료 (this character's / everyone's)
+function setMode(m) {
+  mode = m === 'account' ? 'account' : 'char';
+  saveJSON('mode', mode);
+  document.body.dataset.mode = mode;
+  const tabs = document.getElementById('ptabs');   // the label size fits this many on one line (style.css #ptabs)
+  tabs.style.setProperty('--tabs', [...tabs.querySelectorAll('button')].filter((b) => inMode(b, mode)).length);
+  matsMode = mode === 'char' ? 'cur' : 'all';
+  for (const p of document.querySelectorAll('.pill.mode')) p.classList.toggle('on', p.dataset.mode === mode);
+  openTab(loadJSON(`tab.${mode}`, mode === 'char' ? 'items' : 'grid'));
+  if (snap) { drawMats(); drawCompact(); }
+  modeDots();
+}
+// a red dot of a mode that is not shown (folded, or the other mode open) goes on its button - the 창고 tab's for now
+function modeDots() {
+  const open = document.body.classList.contains('expanded');
+  const dots = { char: !!(snap && snap.store && snap.store.dot), account: false };
+  for (const p of document.querySelectorAll('.pill.mode')) p.classList.toggle('dotted', dots[p.dataset.mode] && (!open || mode !== p.dataset.mode));
+}
+// a mode button: the open mode's folds the list; the other one opens it on that mode
+function modeClick(m) {
+  if (blocked()) return;
+  const open = document.body.classList.contains('expanded');
+  if (open && mode === m) { setExpanded(false); return; }
+  if (mode !== m) setMode(m);
+  if (!open) setExpanded(true);
+  modeDots();
+}
+setMode(mode);
+window.__setMode = setMode;          // the README pictures (main.js demoShots)
 
 // an item row's right-click: 게임 내 지시's menu (main.js / order-ui.js - none while it is off)
 $('tab-items').addEventListener('contextmenu', (e) => {
@@ -1213,5 +1319,10 @@ $('tab-items').addEventListener('contextmenu', (e) => {
   if (row && !blocked()) window.widget.ui('row-menu', row.dataset.item);
 });
 
-$('toggle').onclick = () => setExpanded(!document.body.classList.contains('expanded'));
-$('charpill').onclick = () => { if (snap && snap.char) startRename(snap.char.key, snap.char.named === false ? '' : snap.char.name); };
+$('toggle').onclick = () => modeClick('account');
+$('charpill').onclick = () => modeClick('char');
+// the name pill's own act moved to its right-click (its click is the character mode now): name / rename it
+$('charpill').addEventListener('contextmenu', (e) => {
+  e.preventDefault();
+  if (snap && snap.char && !blocked()) startRename(snap.char.key, snap.char.named === false ? '' : snap.char.name);
+});

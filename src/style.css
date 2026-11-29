@@ -64,7 +64,7 @@ body.wbar-right #wlabel { right: 14px; }
 /* a pill never wraps onto a second line; one shortens with … only if the width bar's minimum
    (headNeeds) no longer holds - e.g. a longer character name after the overlay was narrowed */
 .head .pill { white-space: nowrap; min-width: 0; overflow: hidden; text-overflow: ellipsis; flex-shrink: 0; }
-#charpill { flex-shrink: 1; }                     /* only the name gives way, not 납품 or the ☰ */
+#charpill { flex-shrink: 1; }                     /* only the name gives way, not 계정 or the ☰ */
 .pill {
   padding: 0 9px; border-radius: 8px 8px 0 0; font-size: calc(var(--text) * 11px); line-height: calc(var(--text) * 17px); color: var(--white);
   background: rgba(30, 34, 40, .75);
@@ -73,8 +73,14 @@ body.wbar-right #wlabel { right: 14px; }
 .pill.teal { background: var(--teal); font-variant-numeric: tabular-nums; }
 .pill.grip { cursor: grab; padding: 0 6px; color: var(--soft); }
 .pill.grip:active { cursor: grabbing; }
-#chev { display: inline-block; transition: transform .15s; }
-body.expanded #chev { transform: rotate(180deg); }
+/* the two modes (user 2026-11-29): 계정 and the character (its name). The open one underlined; a red dot of a mode
+   not shown (folded, or the other one open) before its button's text (before: a long name's end is cut). Only the
+   open mode's tabs show. */
+.pill.mode { cursor: pointer; }
+body.expanded .pill.mode.on { box-shadow: inset 0 -2px 0 rgba(255,255,255,.85); }
+.pill.mode.dotted::before { content: ''; display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: var(--red); margin-right: 4px; vertical-align: 1px; }
+body[data-mode="char"] #ptabs button:not([data-modes~="char"]),
+body[data-mode="account"] #ptabs button:not([data-modes~="account"]) { display: none; }
 
 /* the tracker band */
 .band {
@@ -124,6 +130,10 @@ body.expanded .panel { display: block; }
   color: var(--dim); background: rgba(255,255,255,.07); text-shadow: inherit;
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;   /* 글자 % up: one line, cut with ... */
 }
+/* the mode's tabs (--tabs, renderer setMode) on one line: a two-letter label shrinks below 글자 % only when the width is short
+   (180 at 150 % with 5 tabs) - the ... above is what's left if it ever doesn't */
+#ptabs { container-type: inline-size; }
+#ptabs button { font-size: min(calc(var(--text) * 11px), calc((100cqw - (var(--tabs, 5) - 1) * 3px) / var(--tabs, 5) / 2.1)); }
 .ptabs button.on { color: var(--white); background: var(--teal); }
 .tab { display: none; max-height: 360px; overflow-y: auto; }
 .tab.on { display: block; }
@@ -190,6 +200,14 @@ td.r, th.r { text-align: right; font-variant-numeric: tabular-nums; }
 .rdot { display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: var(--red); margin-right: 3px; vertical-align: 1px; }
 .rdot.tabdot { margin: 0 0 0 3px; vertical-align: 2px; }      /* on the 창고 tab: after its label */
 tr.quiet td { opacity: .45; }
+/* 계정 mode's 품목 grid: an item per row, a character per column - reported (✓) greyed, what is left stands out */
+#tab-grid table tr > :first-child { width: 100%; max-width: 0; overflow: hidden; text-overflow: ellipsis; }
+#tab-grid td.c, #tab-grid th.c { text-align: center; min-width: calc(var(--text) * 18px); padding: 1px 2px; font-variant-numeric: tabular-nums; }
+#tab-grid td.done { color: var(--dim); opacity: .55; }
+#tab-grid .unseen { color: var(--dim); opacity: .45; }
+#tab-grid th.cur { color: var(--white); }
+#tab-grid td.cur { background: rgba(255,255,255,.04); }
+#tab-grid td.risk { color: var(--yellow); font-weight: 700; }      /* dropped at the reset unless reported */
 #tab-store table tr > :first-child { width: 100%; }
 #tab-store .chips.sub { margin-bottom: 3px; gap: 3px; }
 .pill.unnamed { background: #c98a1c; }

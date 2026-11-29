@@ -809,8 +809,9 @@ async function demoShots() {
   await wait(400);
   await save(win, 'update-bubble');
   toPage({ type: 'update', version: '', pill: false });
-  for (const t of ['items', 'chars', 'mats']) {
-    await js(`window.__setExpanded(true); document.querySelector('[data-tab=${t}]').click()`);
+  // each tab in its mode (user 2026-11-29: 캐릭터 = 품목 · 재료 · 창고 · 기록, 계정 = 품목 격자 · 캐릭 · 재료 전체 · 스킬 · 기록)
+  for (const [m, t] of [['char', 'items'], ['char', 'store'], ['account', 'grid'], ['account', 'chars'], ['account', 'mats']]) {
+    await js(`window.__setMode('${m}'); window.__setExpanded(true); document.querySelector('[data-tab=${t}]').click()`);
     await wait(700);
     await save(win, `tab-${t}`);
   }

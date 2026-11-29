@@ -117,7 +117,7 @@ def completion(data, items, per_week=3):
     out = {}
     for key, c in data["chars"].items():
         its = c.get("items", {})
-        b = sum(min(its.get(i, {}).get("bought", 0), per_week) for i in items)
+        b = sum(min(have_scrolls(its.get(i, {})), per_week) for i in items)
         u = sum(min(its.get(i, {}).get("used", 0), per_week) for i in items)
         r = sum(min(its.get(i, {}).get("reported", 0), q) for i in items)
         out[key] = {"done": r, "total": per_char, "bought": b, "used": u, "reported": r,
@@ -281,8 +281,8 @@ def merge(data, src, dst):
         return
     for name, r in chars[src]["items"].items():
         d = item(data, dst, name)
-        for field in ("bought", "used", "reported"):
-            d[field] += r.get(field, 0)
+        for field in ("bought", "used", "reported", "carried"):
+            d[field] = (d.get(field) or 0) + (r.get(field) or 0)
         if r.get("bag") is not None:
             d["bag"] = r.get("bag")
     if valid_fp(chars[src]["fp"]):
@@ -376,11 +376,39 @@ def snapshot(data):
 
 def new_week(data, week):
     """Counts go to zero; the bag count stays as the baseline, so scrolls
-    left over from last week are not counted as this week's purchases."""
+    left over from last week are not counted as this week's purchases.
+    Those scrolls carry over (the game keeps them - user 2026-11-29): carried = the bag count at the turn,
+    usable this week with what is bought (have_scrolls)."""
     data["week"] = week
     for c in data["chars"].values():
         for rec in c["items"].values():
             rec["bought"] = rec["used"] = rec["reported"] = 0
+            rec["carried"] = max(int(rec.get("bag") or 0), 0)
+
+
+def have_scrolls(rec):
+    """Scrolls of an item this character has had this week: bought + carried over from last week (a quest needs
+    one used - the scrolls of an item merge into its one quest)."""
+    return (rec.get("bought") or 0) + (rec.get("carried") or 0)
+
+
+def unreported_used(data, q=None):
+    """[(key, item)] whose quest was started (a scroll used) but not reported this week - the game drops them at
+    the weekly reset (user 2026-11-29)."""
+    if q is None:
+        q, _ = quests_per_item(data)
+    out = []
+    for key, c in data.get("chars", {}).items():
+        for item, rec in (c.get("items") or {}).items():
+            if (rec.get("used") or 0) > 0 and (rec.get("reported") or 0) < q:
+                out.append((key, item))
+    return out
+
+
+def reset_soon(now=None, hours=6):
+    """Within `hours` before the next weekly reset (Monday 06:00 KST)?"""
+    t = time.time() if now is None else now
+    return week_start(t + hours * 3600) != week_start(t)
 
 
 # ------------------------------------------------------- crafted this week

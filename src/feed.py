@@ -256,7 +256,7 @@ class WingsTracker:
     is charged) and 게임 내 (the rest: travel speed-ups etc.). A change while the
     character was not being watched is 부재 중. A rise and a fall inside one
     interval cancel out, and where wings came from cannot be told.
-    The day turns over at the game's daily reset (set in the ☰ menu; unset = midnight).
+    The day turns over at the game's daily reset (set in the ☰ menu; unset = 06:00, the game's).
     """
 
     def __init__(self):
@@ -306,7 +306,7 @@ class WingsTracker:
 
     def summary(self, record, key, now):
         today = self.day(now)
-        out = {"reset": self.data.get("reset"), "today": today, "chars": []}
+        out = {"reset": self.data.get("reset") or "06:00", "today": today, "chars": []}   # what day() counts by
         for k, c in self.data["chars"].items():
             d = c["days"].get(today, {})
             net = d.get("gain", 0) - d.get("game", 0) - d.get("agent", 0) + d.get("away", 0)
@@ -627,7 +627,7 @@ def build(record, key, recipes, stock, scrolls, quests, skills, tracker, account
                 "skill": skill, "item": item, "town": TOWN.get(item), "goal": goal, "visible": visible,
                 "count": have_items if (visible or consumable or crafted) else None,
                 "have_from": have_from, "crafted": crafted,
-                "bought": bought, "used": rec.get("used", 0), "reported": reported, "quests": planned, "left": left_q,
+                "bought": bought, "carried": rec.get("carried", 0) or 0, "used": rec.get("used", 0), "reported": reported, "quests": planned, "left": left_q,
                 "scrolls_in_bag": scrolls.get(item, 0), "state": state,
                 "ratio": round(min(ratio, 1.0), 4) if recipe else None,
                 "quests_possible": possible_q, "materials": mats, "recipe_missing": recipe is None,
@@ -660,7 +660,7 @@ def build(record, key, recipes, stock, scrolls, quests, skills, tracker, account
     chars_out = []
     for k, c in record["chars"].items():
         its = c.get("items", {})
-        bought = sum(min(its.get(i, {}).get("bought", 0), PER_WEEK) for i in ALL_ITEMS)
+        bought = sum(min(ws.have_scrolls(its.get(i, {})), PER_WEEK) for i in ALL_ITEMS)   # (carried over counts: usable this week)
         chars_out.append({
             "key": k, "name": c.get("name") or k, "current": k == key, "job": c["fp"].get("job"),
             "weight": c["fp"].get("weight"), "combat": c["fp"].get("combat"),
@@ -670,8 +670,10 @@ def build(record, key, recipes, stock, scrolls, quests, skills, tracker, account
             "bought": bought, "want": PER_WEEK * len(ALL_ITEMS), "report_want": Q * len(ALL_ITEMS),
             "reported": sum(min(its.get(i, {}).get("reported", 0), Q) for i in ALL_ITEMS),
             "used": sum(min(its.get(i, {}).get("used", 0), PER_WEEK) for i in ALL_ITEMS),
-            "missing": [[i, its.get(i, {}).get("bought", 0), TOWN.get(i)] for i in ALL_ITEMS
-                        if its.get(i, {}).get("bought", 0) < PER_WEEK],
+            # the account mode's 품목 grid (user 2026-11-29): per item [bought, used, reported]
+            "per": {i: [its.get(i, {}).get("bought", 0), its.get(i, {}).get("used", 0), its.get(i, {}).get("reported", 0)] for i in ALL_ITEMS},
+            "missing": [[i, ws.have_scrolls(its.get(i, {})), TOWN.get(i)] for i in ALL_ITEMS
+                        if ws.have_scrolls(its.get(i, {})) < PER_WEEK],
             "last_seen": c.get("last_seen"), "first_seen": c.get("first_seen"), "towns": town_stats(its),
             "steps": comp["chars"][k]["done"], "steps_total": comp["chars"][k]["total"],
             "edits": sum(len(its.get(i, {}).get("edited", {})) for i in ALL_ITEMS),
@@ -694,7 +696,7 @@ def build(record, key, recipes, stock, scrolls, quests, skills, tracker, account
         "record_updated": record.get("updated_at"), "record_by": record.get("updated_by"),
         "char": next((c for c in chars_out if c["current"]), None), "chars": chars_out,
         "progress": {"reported": done_q, "total": all_q,
-                     "bought": sum(min(i["bought"], PER_WEEK) for i in items_out),
+                     "bought": sum(min(i["bought"] + i["carried"], PER_WEEK) for i in items_out),
                      "used": sum(min(i["used"], PER_WEEK) for i in items_out),
                      "want": PER_WEEK * len(items_out),
                      "report_ready": sum(1 for i in items_out if i["state"] == "report")},
@@ -877,15 +879,42 @@ def record_cmd(cmd, key):
 def roll_week(record, now=None):
     """The game's week turned over (Monday 06:00 KST - ws.roll_week_if_due, the rule the workspace's tools use too):
     the record starts it (counts to 0, saved at once, logged as a hand fix by "주 자동 넘김" - widget.py undo takes it
-    back) and a toast says so. Off meanwhile: caught up once at the next look. -> the new week, or None."""
+    back) and a toast says so. Off meanwhile: caught up once at the next look. -> the new week, or None.
+    Quests started (a scroll used) and not reported go with the old week - the game drops them (user 2026-11-29):
+    kept as "lost" in the log entry, and said. Scrolls left in the bag carry over (ws.new_week: carried)."""
     before = ws.snapshot(record)
+    lost = ws.unreported_used(record)
     week = ws.roll_week_if_due(record, now)
     if not week:
         return None
     ws.save(record, "주 자동 넘김")
-    ws.log_edit(before, record, "주 자동 넘김", "new-week", week=week, previous=before.get("week"))
-    emit({"type": "notify", "text": "새 주 시작 (%s) — 구매·사용·보고를 0으로" % week[5:], "level": "info", "by": "위젯"})
+    names = {k: (record["chars"].get(k) or {}).get("name") or k for k, _ in lost}
+    ws.log_edit(before, record, "주 자동 넘김", "new-week", week=week, previous=before.get("week"),
+                lost=[[names[k], item] for k, item in lost])
+    carried = sum(1 for c in record["chars"].values() for r in (c.get("items") or {}).values() if r.get("carried"))
+    text = "새 주 시작 (%s) — 구매·사용·보고를 0으로" % week[5:]
+    if lost:
+        text += " · 지난주 미보고 %d건은 사라짐" % len(lost)
+    if carried:
+        text += " · 남은 스크롤은 이월"
+    emit({"type": "notify", "text": text, "level": "warn" if lost else "info", "by": "위젯"})
     return week
+
+
+def at_risk(record, key, now=None):
+    """In the hours before the weekly reset: quests started and not reported, which the game will drop - per
+    character, and the logged-in one's (the overlay's line and its one toast). None when the reset is not near."""
+    if not ws.reset_soon(now):
+        return None
+    t = time.time() if now is None else now
+    items = {}
+    for k, item in ws.unreported_used(record):
+        items.setdefault(k, []).append(item)
+    if not items:
+        return None
+    nxt = ws.week_start(t + 6 * 3600)
+    return {"reset": nxt, "hours": round((datetime.datetime.strptime(nxt + " 06:00", "%Y-%m-%d %H:%M").replace(tzinfo=ws.KST).timestamp() - t) / 3600, 1),
+            "chars": items, "mine": items.get(key, []), "count": sum(len(v) for v in items.values())}
 
 
 # ------------------------------------------------------------- 게임 내 지시
@@ -1001,6 +1030,7 @@ def main():
     paused = False                 # {"cmd": "pause"}: hidden for want of a game window - no game reads
     connector = None               # ok | off (exit 5) - from the reads made anyway, never asked for on its own
     autoc = autocheck.AutoCheck()  # 보고 자동 체크: the baseline between looks
+    warned = {}                    # the week the "사라지는 퀘스트" toast was given (once a week, this run)
     armed = False                  # something is ready to report: look every EXP_EVERY s
     due["exp"] = 0
     cache["stock_at"] = None
@@ -1200,6 +1230,14 @@ def main():
         snap["status"], snap["message"] = status, message
         snap["connector"] = connector
         snap["order"] = order_state()
+        # before the weekly reset: started, unreported quests the game will drop - one toast a week (this run)
+        snap["at_risk"] = at_risk(record, key)
+        if snap["at_risk"] and warned.get("week") != record.get("week"):
+            warned["week"] = record.get("week")
+            r = snap["at_risk"]
+            mine = "" if not r["mine"] else " — " + ", ".join(r["mine"][:3]) + (" 외" if len(r["mine"]) > 3 else "")
+            emit({"type": "notify", "level": "warn", "by": "위젯",
+                  "text": "월 06:00에 사라지는 퀘스트 %d건 (보고 전)%s" % (r["count"], mine)})
         emit(snap)
 
         # 보고 자동 체크: look more often only while this character has something it could report now
