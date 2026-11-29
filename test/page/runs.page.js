@@ -29,7 +29,7 @@ app.whenReady().then(async () => {
     await wait(300);
     const rows = () => js(`[...document.querySelectorAll('#tab-runs tr')].map((tr) => { const w = tr.querySelector('td.who');
       return { cells: [...tr.cells].map((c) => c.textContent), who: w ? w.textContent : null, unknown: !!(w && w.classList.contains('unknown')),
-        tip: w ? w.title : null, cut: !!(w && w.scrollWidth > w.clientWidth + 1) }; })`);
+        tip: w ? (w.dataset.tip || w.title) : null, cut: !!(w && w.scrollWidth > w.clientWidth + 1) }; })`);
     await js("window.__setMode('account'); window.__setExpanded(true); document.querySelector('[data-tab=runs][data-modes~=account], [data-tab=runs]').click()");
     await wait(400);
     let r = await rows();
