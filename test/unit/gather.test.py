@@ -83,7 +83,7 @@ try:
     check("...one paid call, no stop_action", g.calls == ["execute_gathering"], str(g.calls))
     # the wrong spot
     g = Game({"통나무": 0, "조개": 0})
-    g.script = [[(0.02, {"통나무": 5}, 5), (0.1, {"조개": 1}, 1), (5, {"통나무": 50}, 50)]]
+    g.script = [[(0.02, {"통나무": 5}, 5), (0.1, {"조개": 1}, 1), (0.1, {"조개": 2}, 2), (5, {"통나무": 50}, 50)]]
     o, done, ev = run(g, {"item": "통나무", "key": "k", "forbid": ["조개"]})
     check("a forbidden item (조개) coming in: stopped at once (stop_action), said", done["stop"] == "stray" and "stop_action" in g.calls
           and "엉뚱한 채집처" in done["text"] and done["gained"] < 50, str(done))

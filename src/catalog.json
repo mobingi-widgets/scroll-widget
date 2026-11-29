@@ -292,5 +292,12 @@
    "seconds": null,
    "facility": "옷감 가공 시설"
   }
- }
+ },
+ "gather_forbid": {
+  "돌멩이": [
+   "조개",
+   "감자"
+  ]
+ },
+ "fishing_only": []
 }

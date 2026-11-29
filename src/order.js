@@ -50,8 +50,16 @@ CONSENT_TEXT.alter = [
   ['게임의 ', ['b', 'AI 연속 실행 확인'], ' 창은 직접 눌러야 합니다. 이 프로그램은 대신 누르지 않습니다.'],
   ['동의는 남아 다음부터는 묻지 않습니다. ☰ → 소모 기능 동의의 ', ['b', '가공 철회'], '로 거두면, 다시 쓸 때 다시 묻습니다.'],
 ];
-CONSENT_TEXT.gather = [      // (개발담당 2 fills this - 채집)
-  ['게임의 ', ['b', '공식 AI 커넥터'], '(게임 설정의 MM AI 에이전트)로 ', ['b', '채집'], '을 요청합니다. 호출마다 정령의 날개 5.'],
+CONSENT_TEXT.gather = [      // 채집 100 from a material row (gather.py, user 2026-11-29)
+  ['게임의 ', ['b', '공식 AI 커넥터'], '(게임 설정의 MM AI 에이전트)로, 우클릭한 재료의 ', ['b', '채집'], '을 요청합니다 — 한 번에 최대 100개.'],
+  ['이 동의는 채집에만 해당합니다 — 제작·가공은 처음 쓸 때 따로 묻습니다.'],
+  ['호출마다 ', ['b', '정령의 날개 5'], '가 듭니다(메뉴의 날개 −5). 막혀 멈춘 호출에도 들 수 있습니다.'],
+  ['캐릭터가 ', ['b', '가장 가까운 채집처'], '로 걸어갑니다. 집 안이면 집을 나가고, 서 있던 자리는 잃습니다.'],
+  ['엉뚱한 채집처(그 재료와 같이 나오면 안 되는 아이템이 들어옴)이거나 가방이 88%를 넘으면 바로 멈춥니다.'],
+  ['낚시 전용 재료는 지시하지 않습니다 — 자동 낚시는 스스로 멈추지 않습니다.'],
+  ['주문마다 확인 카드가 먼저 뜹니다. ', ['b', '확인'], '을 눌러야 실행합니다.'],
+  ['게임의 ', ['b', 'AI 연속 실행 확인'], ' 창은 직접 눌러야 합니다. 이 프로그램은 대신 누르지 않습니다.'],
+  ['동의는 남아 다음부터는 묻지 않습니다. ☰ → 소모 기능 동의의 ', ['b', '채집 철회'], '로 거두면, 다시 쓸 때 다시 묻습니다.'],
 ];
 
 function draw() {
@@ -76,10 +84,11 @@ function draw() {
   }
   const p = m.plan;
   const alter = !!(m.req && m.req.what === 'alter');
-  const word = alter ? '가공' : '제작';
+  const gathering = !!(m.req && m.req.what === 'gather');
+  const word = alter ? '가공' : gathering ? '채집' : '제작';
   $('title').textContent = `${word} — ${m.item}`;
   if (m.loading || !p) {
-    warn.appendChild(li(alter ? '재료·대기열·가방·정령의 날개를 확인하는 중…' : '재료·가방·정령의 날개를 확인하는 중…'));
+    warn.appendChild(li(alter ? '재료·대기열·가방·정령의 날개를 확인하는 중…' : gathering ? '채집 목록·도구·가방·정령의 날개를 확인하는 중…' : '재료·가방·정령의 날개를 확인하는 중…'));
     yes.textContent = word;
     yes.disabled = true;
     return;
@@ -91,6 +100,15 @@ function draw() {
     yes.hidden = true;
     no.textContent = '닫기';
     if (p.uses) (alter ? drawAlterFacts : drawFacts)(p);
+    if (gathering) drawGatherFacts(p);
+    return;
+  }
+  if (gathering) {
+    drawGatherFacts(p);
+    warn.appendChild(li('캐릭터가 가장 가까운 채집처로 걸어갑니다. 집 안이면 집을 나가고, 서 있던 자리는 잃습니다.'));
+    if (p.forbid && p.forbid.length) warn.appendChild(li(['엉뚱한 채집처면 멈춤: ', ['b', p.forbid.join(' · ')], '이(가) 들어오면 바로 멈춥니다.']));
+    warn.appendChild(li(`가방이 ${p.bag && p.bag.limit ? p.bag.limit : 88}%를 넘으면 멈춥니다. 같이 나오는 부산물도 가방에 들어옵니다.`));
+    yes.textContent = '채집 100';
     return;
   }
   if (alter) {
@@ -131,6 +149,13 @@ function drawAlterFacts(p) {
   }
   fact('정령의 날개', `예상 ${fmt(p.wings_est)}${p.wings != null ? ` · 잔액 ${fmt(p.wings)}` : ''}`, p.wings != null && p.wings < p.wings_est ? 'bad' : '');
   if (p.bag && p.bag.max) fact('가방', `${fmt(p.bag.cur)} / ${fmt(p.bag.max)} (${p.bag.pct}%)`, p.bag.cur >= p.bag.max ? 'bad' : p.bag.pct >= 90 ? 'short' : '');
+}
+
+function drawGatherFacts(p) {
+  $('facts').hidden = false;
+  fact('채집', [el('b', '', '최대 100개'), ' — 한 번 호출 · 가장 가까운 채집처']);
+  fact('정령의 날개', `예상 ${fmt(p.wings_est)}${p.wings != null ? ` · 잔액 ${fmt(p.wings)}` : ''}`, p.wings != null && p.wings < p.wings_est ? 'bad' : '');
+  if (p.bag && p.bag.max) fact('가방', `${fmt(p.bag.cur)} / ${fmt(p.bag.max)} (${p.bag.pct}%)`, p.bag.pct >= (p.bag.limit || 88) ? 'bad' : p.bag.pct >= 75 ? 'short' : '');
 }
 
 function drawFacts(p) {

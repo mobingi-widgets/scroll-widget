@@ -163,7 +163,7 @@ function create(o) {
   const state = () => ({ agreed: on(), consents: consents(o.cfg()), connector: snap && snap.connector, status: snap && snap.status, order: running,
     driver: snap && snap.driver });
   // a request: { what: 'item' | 'alter' | 'mat-craft', item, want: 'one' | 'max' } - its consent kind, and the consent sent
-  const kindOf = (req) => (req.what === 'alter' ? 'alter' : 'craft');
+  const kindOf = (req) => (req.what === 'alter' ? 'alter' : req.what === 'gather' ? 'gather' : 'craft');
   const consentOf = (req) => (req.what === 'item' || !req.what ? ORDER_EDITION : { [kindOf(req)]: KINDS[kindOf(req)].edition });
 
   // ----------------------------------------------------------------- the card window
@@ -219,7 +219,7 @@ function create(o) {
     if (!m || !yes) return;
     const req = m.req || { what: 'item', item: m.item };
     if (m.kind === 'confirm' && m.plan && m.plan.ok && agreed(o.cfg(), kindOf(req))) {
-      const count = req.what === 'alter' ? m.plan.n : m.plan.crafts;
+      const count = req.what === 'alter' || req.what === 'gather' ? m.plan.n : m.plan.crafts;
       o.toFeed({ cmd: 'order-run', ...(req.what && req.what !== 'item' ? { what: req.what, want: req.want } : {}),
         item: m.plan.item, crafts: count, key: m.plan.key, consent: consentOf(req) });
       running = { type: 'order', phase: 'start', kind: kindOf(req), item: m.plan.item, runs: 0, of: count, text: '시작하는 중' };

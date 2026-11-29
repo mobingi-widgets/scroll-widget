@@ -1001,8 +1001,23 @@ function buildMenu() {                  // the tray's native menu, from the same
 let ctx = null;
 // A material row's menu: what other kinds of orders add to it (채집 - 개발담당 2) -> ctxmenu items (ids 'gather-...'),
 // and their act -> handled? (the 가공 · 제작 lines are order-ui.js's own)
-function matMenuItems(name, snap) { return []; }       // eslint-disable-line no-unused-vars
-function matMenuAct(id, opt, name) { return false; }   // eslint-disable-line no-unused-vars
+// 채집 100 on a material row (gather.py via feed.py's mat_orders[name].gather, user 2026-11-29): one execute_gathering -
+// the nearest spot, up to 100, 정령의 날개 5; greyed with why (a byproduct, fishing, no tool, the connector, someone
+// else driving, the bag). A click goes through order-ui like 가공 / 제작: the consent card the first time, then the
+// confirm card.
+function matMenuItems(name, snap) {
+  const g = snap && snap.mat_orders && snap.mat_orders[name] && snap.mat_orders[name].gather;
+  if (!g) return [];
+  const agreed = orderLib.agreed(cfg, 'gather');
+  return [{ type: 'item', id: 'gather-100', icon: 'wing', label: g.label || '채집 100', value: `−${orderLib.COST}`, disabled: !!g.disabled,
+    tip: g.why || ['가장 가까운 채집처로 걸어가 최대 100개 · 엉뚱한 곳이거나 가방 88%를 넘으면 멈춤',
+      agreed ? '확인 카드가 먼저 뜹니다' : '처음이라 동의부터 묻습니다'].join(' · ') }];
+}
+function matMenuAct(id, opt, name) {                     // -> handled (the menu closes)
+  if (id !== 'gather-100' || !orderUi) return false;
+  orderUi.order({ what: 'gather', item: name });
+  return true;
+}
 
 // the ☰ menu, or another one at the pointer (an item row's right-click - order-ui.js): build() -> items, act(id, opt) -> keep open?
 function popupMenu(build = menuItems, act = menuAct) {

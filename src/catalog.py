@@ -18,6 +18,8 @@ owns this file; other tools read it (tools/tasks/scrolls.py does). Change it wit
      "skills": {skill: {"abbr": "대장", "icon": "blacksmith"}},       # icon = icons/<icon>.png
      "items": {item: {"skill", "town", "goal", "shared"}},          # in display order
      "not_storable": {material: note}, "byproducts": {material: hint}
+     "gather_forbid": {material: [items that mean the wrong spot]},  # 채집 100 stops when one comes in (gather.py)
+     "fishing_only": [material, ...]                                 # never offered for 채집 100 (auto fishing never stops)
     }
 
     format 2 (2026-11-27) adds altering recipes, measured by hand - the game shows an

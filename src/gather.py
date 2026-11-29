@@ -25,7 +25,7 @@ from orders import held, bag, wings, POPUP, LOADING, POPUP_RETRY, LOADING_RETRY,
 TARGET = 100                  # the game's cap per call
 BAG_LIMIT = 0.88              # of the bag's maximum weight: stop past it (and not start)
 WATCH_EVERY = 5               # s between looks at the bag and the forbidden items while the call runs
-STRAY_TOLERANCE = 1           # a forbidden item gained this many times = the wrong spot
+STRAY_TOLERANCE = 3           # a forbidden item this many up = the wrong spot, not noise (tools/tasks/gather.py measured it)
 MAX_CALLS = 30                # retries of any kind (blocked ones included) - a guard
 
 STOP_TEXT = {**orders.STOP_TEXT, "stray": "엉뚱한 채집처", "heavy": "가방 무게 %d%% 넘음" % round(BAG_LIMIT * 100),
@@ -46,6 +46,7 @@ class GatherOrder:
         self.wait = wait or self.stopping.wait
         self.watch_every = watch_every
         self.state = {"kind": "gather", "item": p["item"], "phase": "start", "gained": 0, "of": TARGET, "text": ""}
+        self.learned = {}            # (feed.run_job reads it for crafting's facility ceilings: nothing here)
 
     def stop(self):
         self.stopping.set()
@@ -189,6 +190,33 @@ class GatherOrder:
             return "stopped" if self.wait(LOADING_RETRY) else None
         self._say("wait", wait="blocked", kind=kind, text="게임 화면의 창을 닫아 주세요 (%s)" % (kind or "막힘"))
         return "stopped" if self.wait(BLOCKED_RETRY) else None
+
+
+def gatherable(read, item=None):
+    """{DisplayName: ToolOk} from get_gatherable_items (a free read; the body filters by name)."""
+    from game import rows
+    return {r.get("DisplayName"): bool(r.get("ToolOk")) for r in rows(read("get_gatherable_items", item or ""))
+            if r.get("DisplayName")}
+
+
+def plan(item, key, read, catalog_data):
+    """The confirm card's facts, read fresh -> {ok, item, key, n: 1, forbid, wings, wings_est, bag, tool_ok, why}."""
+    g = gatherable(read, item)
+    cur, cap = bag(read)
+    p = {"ok": False, "item": item, "key": key, "n": 1, "kind": "gather",
+         "forbid": list((catalog_data.get("gather_forbid") or {}).get(item) or []),
+         "wings": wings(read), "wings_est": orders.COST,
+         "bag": {"cur": round(cur), "max": round(cap), "pct": round(100.0 * cur / cap, 1) if cap else None, "limit": round(BAG_LIMIT * 100)}}
+    o = offer(item, g, catalog_data, (cur, cap), "ok", None)
+    if o is None:
+        p["why"] = "채집할 수 없는 재료 (생활 스킬 레벨 · 채집 목록에 없음)"
+    elif o["disabled"]:
+        p["why"] = o["why"]
+    elif p["wings"] is not None and p["wings"] < orders.COST:
+        p["why"] = "정령의 날개 부족"
+    else:
+        p["ok"] = True
+    return p
 
 
 def offer(item, gatherable, catalog_data, bag_now, connector, busy):

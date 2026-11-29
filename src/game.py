@@ -6,9 +6,9 @@ anything else - above all the three paid commands (execute_gathering /
 execute_altering / execute_crafting, 정령의 날개 5 each).
 
 정령의 날개 소모 기능 (user 2026-11-29): order() is the one way to act. It opens only
-for ORDER_COMMANDS - crafting, altering (queue a work, collect what is done) and the stop -
-and each only with its own kind's consent, asked the first time that kind is used (the
-card's edition = EDITIONS[kind]; ORDER_KINDS says a command's kind). orders.py is its only caller.
+for ORDER_COMMANDS - crafting, altering (queue a work, collect what is done), gathering (채집 100)
+and the stop - and each only with its own kind's consent, asked the first time that kind is used (the
+card's edition = EDITIONS[kind]; ORDER_KINDS says a command's kind). orders.py and gather.py are its only callers.
 
 This is a deliberate copy of the few pieces it needs from the workspace's
 tools/mmlib.py, so the program runs on its own.
@@ -37,10 +37,11 @@ FREE_READS = frozenset({
 PAID_COMMANDS = {"execute_gathering", "execute_altering", "execute_crafting"}   # only to read run logs
 # 게임 내 지시: what order() may send, and the consent edition it needs - main.js ORDER_EDITION is the same
 # number (a test compares them). A new kind of order raises both, and everyone is asked again.
-ORDER_COMMANDS = frozenset({"execute_crafting", "execute_altering", "complete_altering_work", "stop_action"})
-ORDER_KINDS = {"execute_crafting": "craft", "execute_altering": "alter", "complete_altering_work": "alter"}
-KIND_LABEL = {"craft": "제작", "alter": "가공"}
-EDITIONS = {"craft": 1, "alter": 1}       # each kind's consent edition (order-ui.js KINDS - a test compares them)
+ORDER_COMMANDS = frozenset({"execute_crafting", "execute_altering", "complete_altering_work", "execute_gathering", "stop_action"})
+ORDER_KINDS = {"execute_crafting": "craft", "execute_altering": "alter", "complete_altering_work": "alter",
+               "execute_gathering": "gather"}       # 채집 100 from a material row (gather.py, user 2026-11-29)
+KIND_LABEL = {"craft": "제작", "alter": "가공", "gather": "채집"}
+EDITIONS = {"craft": 1, "alter": 1, "gather": 1}       # each kind's consent edition (order-ui.js KINDS - a test compares them)
 ORDER_EDITION = EDITIONS["craft"]
 WING = "정령의 날개"
 

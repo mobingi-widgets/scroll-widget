@@ -69,6 +69,8 @@ import ledger  # noqa: E402   the materials arithmetic, shared with other tools
 import orders  # noqa: E402   게임 내 지시 (opt-in): crafting, through game.order only
 import autocheck  # noqa: E402   보고 자동 체크: a report read off the EXP and the stock (free reads)
 import timeline  # noqa: E402   who was logged in when (the 기록 tab's names)
+import gather  # noqa: E402   채집 100 from a material row (through game.order, its own consent)
+import driver  # noqa: E402   the shared 'someone is driving the character' flag (the overlay's orders vs agents' tasks)
 import paths  # noqa: E402
 import weekly_scrolls as ws  # noqa: E402
 from game import MMError, GameError, call, rows, ingredients, WING, PAID_COMMANDS  # noqa: E402
@@ -1082,11 +1084,13 @@ def order_cmd(cmd, key, recipes):
     # product's craft on a material row); want: "one" | "max" for the material rows (user 2026-11-29)
     what = cmd.get("what") or "item"
     want = cmd.get("want") if cmd.get("want") in ("one", "max") else "one"
-    okind = "alter" if what == "alter" else "craft"
+    okind = {"alter": "alter", "gather": "gather"}.get(what, "craft")
     if type(consent) is int:
         consent = {"craft": consent}
     consent = consent if isinstance(consent, dict) else {}
-    label = {"alter": "가공"}.get(what, "제작")
+    label = {"alter": "가공", "gather": "채집"}.get(what, "제작")
+    other = driver.holder()
+    other = other if other and other.get("by") != DRIVER_ME else None
     refuse = None
     if type(consent.get(okind)) is not int or consent.get(okind) != game.EDITIONS[okind]:
         refuse = "정령의 날개 소모 기능에 동의하지 않았습니다"
@@ -1096,10 +1100,12 @@ def order_cmd(cmd, key, recipes):
         refuse = "가공 레시피를 모르는 재료"
     elif what == "mat-craft" and item not in SHARED:
         refuse = "재료 목록에서 만들 수 있는 공용 품목이 아님"
-    elif what not in ("item", "alter", "mat-craft"):
+    elif what not in ("item", "alter", "mat-craft", "gather"):
         refuse = "모르는 지시"
     elif ORDER["busy"]:
         refuse = "다른 작업이 진행 중입니다"
+    elif other:
+        refuse = "다른 작업 진행 중 — %s" % (other.get("what") or other.get("by"))
     elif not key:
         refuse = "접속 캐릭터를 확인하는 중입니다"
     elif kind == "order-run" and cmd.get("key") != key:
@@ -1114,6 +1120,8 @@ def order_cmd(cmd, key, recipes):
 
     def fresh_plan():
         try:
+            if what == "gather":
+                return gather.plan(item, key, call, catalog.load())
             if what == "alter":
                 return orders.plan_alter(item, key, ws.load(), want)
             if what == "mat-craft":
@@ -1128,10 +1136,11 @@ def order_cmd(cmd, key, recipes):
         emit({"type": "order-plan", "seq": cmd.get("seq"), "plan": fresh_plan()})
 
     def run_job():
+        stop_beat = threading.Event()          # the flag's heartbeat while the order runs (driver.BEAT)
         try:
             p = fresh_plan()                   # what the card said may have changed since: read again
             count = int(cmd.get("crafts") or 0)
-            n_key = "n" if what == "alter" else "crafts"
+            n_key = "n" if what in ("alter", "gather") else "crafts"
             if p.get("ok") and count > 0:
                 p[n_key] = min(p[n_key], count)
             if ORDER.pop("stop_asked", False):
@@ -1143,7 +1152,18 @@ def order_cmd(cmd, key, recipes):
                 return
             # only this kind's (crafting's as the bare edition, as before): game.order checks it on every call
             act_consent = consent[okind] if okind == "craft" else {okind: consent[okind]}
-            if what == "alter":
+            # the shared flag first: an agent's task that took the character meanwhile wins, this one does not start
+            ok, holder = driver.acquire(DRIVER_ME, "위젯 %s · %s" % (label, item), kind=okind, item=item)
+            if not ok:
+                why = "다른 작업 진행 중 — %s" % ((holder or {}).get("what") or (holder or {}).get("by") or "?")
+                emit({"type": "order", "phase": "done", "item": item, "runs": 0, "of": 0, "ok": False,
+                      "stop": "refused", "reason": why, "text": "%s 안 함 · %s" % (label, why)})
+                return
+            threading.Thread(target=lambda: [driver.beat(DRIVER_ME) for _ in iter(lambda: stop_beat.wait(driver.BEAT), True)],
+                             daemon=True).start()
+            if what == "gather":
+                o = gather.GatherOrder(p, act_consent, emit=emit)
+            elif what == "alter":
                 o = orders.AlterOrder(p, act_consent, emit=emit, week=ws.load().get("week"))
             else:
                 o = orders.Order(p, act_consent, emit=emit, week=ws.load().get("week"))
@@ -1157,6 +1177,8 @@ def order_cmd(cmd, key, recipes):
         finally:
             ORDER["order"] = None
             ORDER["busy"] = False
+            stop_beat.set()
+            driver.release(DRIVER_ME)           # (only ours - nothing if it was never taken)
             COMMANDS.put({"cmd": "reread"})    # the bag, the stock and the wings now
 
     if kind == "order-run":
@@ -1165,6 +1187,23 @@ def order_cmd(cmd, key, recipes):
         threading.Thread(target=run_job, daemon=True).start()
     else:
         threading.Thread(target=plan_job, daemon=True).start()
+
+
+DRIVER_ME = "widget"       # the overlay's name on the shared flag (driver.py)
+
+
+def gather_offers(snap, gatherable, bag_now, connector, busy):
+    """채집 100 on the material rows (gather.offer): into snap["mat_orders"][name]["gather"] for every name the 창고 /
+    계정 재료 tabs show - a gatherable one, or a byproduct-only one (greyed, where it comes from)."""
+    names = {r["name"] for r in ((snap.get("store") or {}).get("rows") or [])}
+    am = snap.get("all_materials") or {}
+    names |= {r["name"] for r in am.get("rows") or []}
+    cat = catalog.load()
+    mo = snap.setdefault("mat_orders", {})
+    for n in sorted(names):
+        g = gather.offer(n, gatherable, cat, bag_now, connector, busy)
+        if g:
+            mo.setdefault(n, {})["gather"] = g
 
 
 def mat_orders(snap, recipes, stock):
@@ -1313,6 +1352,7 @@ def main():
             if now >= due["recipes"]:
                 emit({"type": "status", "status": "loading", "message": "레시피 읽는 중"})
                 cache["recipes"] = read_recipes()
+                cache["gatherable"] = gather.gatherable(call)     # {name: ToolOk} - the 채집 100 menu lines (free)
                 due["recipes"] = now + EVERY["recipes"]
             if now >= due["fast"]:
                 info = read_info()
@@ -1444,6 +1484,13 @@ def main():
                                               cache.get("places"))
         snap["store"] = store_view(record, key, cache["recipes"], cache["stock"], cache["account"], cache["places"])
         snap["mat_orders"] = mat_orders(snap, cache["recipes"], cache["stock"])
+        # the shared flag: someone else (an agent's task) driving the character - every order menu greys
+        held_by = driver.holder()
+        snap["driver"] = ({k: held_by.get(k) for k in ("by", "what", "since")}
+                          if held_by and held_by.get("by") != DRIVER_ME else None)
+        busy = ("%s %s" % (ORDER["order"].state.get("item", ""), "진행 중") if ORDER.get("order") else None) \
+            or (snap["driver"] or {}).get("what")
+        gather_offers(snap, cache.get("gatherable") or {}, (bag["w"] or 0, (fp or {}).get("weight") or 0), connector, busy)
         snap["wings"] = cache["wings"]
         snap["wings_daily"] = wings.summary(record, key, time.time())
         snap["runs"], snap["wings_spent_today"] = recent_runs(tl=tl, record=record)
