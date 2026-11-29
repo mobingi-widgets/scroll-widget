@@ -22,30 +22,63 @@ app.setPath('userData', dir);
 process.on('exit', () => { try { fs.rmSync(dir, { recursive: true, force: true }); } catch { /* still in use: the temp folder keeps it */ } });
 
 // No window on the user's screen (2026-11-28: they use this PC while tests run). Every window a suite makes - and
-// those the program's own modules make under test (dock.js's guide, ctxmenu, toast-ui, consent) - is offscreen:
-// require('electron') hands out a BrowserWindow that renders offscreen unless asked `webPreferences.offscreen:
-// false`. Such a window (a sound check needs a page Chromium counts as hidden) may exist but never show: its show
-// methods do nothing, and a window visible anyway (made with show: true, shown by a 'show') fails the suite.
+// those the program's own modules make under test (dock.js's guide, ctxmenu, toast-ui, consent, the cards) - is
+// offscreen: require('electron') hands out a BrowserWindow that renders offscreen unless asked `webPreferences.
+// offscreen: false` (a sound check needs a page Chromium counts as hidden).
+// An offscreen window is still a native window: shown, it lands on the screen as an empty "No contents under
+// offscreen mode" window that takes the focus (2026-11-29 - in the middle of the user's party dungeon: a card's
+// showInactive() under test). So no window of a suite is ever shown: every one is made with show: false, and show /
+// showInactive / focus (and maximize, restore, full screen, flashing, moveTop) never reach the native window. What
+// the program asked for is kept as a pretend state, so its own logic goes on as it would: show / showInactive / hide
+// set it (and emit 'show' / 'hide'), isVisible() answers it. The native window's own visibility is watched apart from
+// that (Electron's isVisible): any window that really shows fails the suite.
 const Module = require('module');
 const electron = require('electron');
+const nativeVisible = (w) => { try { return !w.isDestroyed() && electron.BrowserWindow.prototype.isVisible.call(w); } catch { return false; } };
+const NEVER = ['focus', 'maximize', 'restore', 'setFullScreen', 'flashFrame', 'moveTop', 'blurWebView'];
+function pretend(win, shown) {
+  if (win.__pretend) return;
+  win.__pretend = true;
+  const set = (on) => {
+    if (win.isDestroyed()) return;
+    const was = shown;
+    shown = on;
+    if (on && !was) win.emit('show');
+    if (!on && was) win.emit('hide');
+  };
+  win.show = () => set(true);
+  win.showInactive = () => set(true);
+  win.hide = () => set(false);
+  win.isVisible = () => shown && !win.isDestroyed();
+  for (const m of NEVER) win[m] = () => {};
+}
 // (named BrowserWindow: Electron's getAllWindows / fromWebContents keep only windows whose class has that name)
 const OffscreenWindow = { BrowserWindow: class extends electron.BrowserWindow {
   constructor(opts = {}) {
     const wp = opts.webPreferences || {};
-    super({ ...opts, webPreferences: { ...wp, offscreen: wp.offscreen !== false } });
+    super({ ...opts, show: false, webPreferences: { ...wp, offscreen: wp.offscreen !== false } });
+    pretend(this, opts.show !== false);          // (made with show: true, the default: it "is" shown)
   }
 } }.BrowserWindow;
 const offscreenElectron = new Proxy(electron, { get: (t, k) => (k === 'BrowserWindow' ? OffscreenWindow : Reflect.get(t, k)) });
 const load = Module._load;
 Module._load = function (request, ...rest) { return request === 'electron' ? offscreenElectron : load.call(this, request, ...rest); };
 const reached = [];
+const say = (how) => { reached.push(how); console.log(`FAIL a window reached the screen (${how}): suites never show a window`); };
+// a window made some other way (not through the class above): the same, from the moment it is made
+// (it comes from inside the constructor: a window of the class above is set up there, after it)
 app.on('browser-window-created', (_e, win) => {
-  if (win.webContents.isOffscreen()) return;
-  const say = (how) => { reached.push(how); console.log(`FAIL a window reached the screen (${how}): suites open offscreen windows only`); };
-  for (const m of ['show', 'showInactive', 'focus']) win[m] = () => say(`${m}()`);
-  win.on('show', () => say("'show'"));
-  if (win.isVisible()) say('visible when made');
+  if (nativeVisible(win)) { say('visible when made'); try { electron.BrowserWindow.prototype.hide.call(win); } catch { /* gone */ } }
+  if (!(win instanceof OffscreenWindow)) pretend(win, false);
 });
+// and the native windows themselves, all the time: one that shows anyway is hidden at once and fails the suite
+setInterval(() => {
+  for (const w of electron.BrowserWindow.getAllWindows()) {
+    if (!nativeVisible(w)) continue;
+    say(`shown: ${w.getTitle() || 'a window'}`);
+    try { electron.BrowserWindow.prototype.hide.call(w); } catch { /* gone */ }
+  }
+}, 100).unref();
 const exit = app.exit.bind(app);
 app.exit = (code) => {
   if (reached.length) console.log('SOME FAILED');        // the last line is what test/run.js reads
