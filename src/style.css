@@ -234,14 +234,26 @@ tr.quiet td { opacity: .45; }
 #tab-mats table.mats th.r { width: calc(var(--text) * 38px); }
 #tab-mats.short table.mats th.r { width: calc(var(--text) * 27px); }
 #tab-mats.short table.mats td.r { font-size: calc(var(--text) * 10px); padding: 1px 2px; }
-#tab-mats table.mats th.i { width: calc(var(--text) * 16px); padding: 1px 0; }
+#tab-mats table.mats th.i { width: calc(var(--text) * 48px); padding: 1px 0; }
+#tab-mats.short table.mats th.i { width: calc(var(--text) * 40px); }
 #tab-mats table.mats td.name, #tab-mats table.mats th:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #tab-mats table.mats td.r { overflow: hidden; white-space: nowrap; }
-#tab-mats table.mats td.i { padding: 1px 0; text-align: center; }
+#tab-mats table.mats td.i { padding: 1px 2px 1px 0; text-align: right; white-space: nowrap; overflow: hidden; font-variant-numeric: tabular-nums; }
+#tab-mats table.mats td.i .qty { margin-left: 2px; }
+#tab-mats.short table.mats td.i { font-size: calc(var(--text) * 10px); }
 #tab-mats table.mats td.i.dim { color: var(--dim); }
 .micon { display: inline-block; width: calc(var(--text) * 12px); height: calc(var(--text) * 12px); vertical-align: -2px; }
 .micon svg { width: 100%; height: 100%; display: block; }
 #tab-mats tr.zero td { opacity: .35; }
+/* a real shortage (gather / buy - the 할 일 pickaxe): the name and the count in the 부족 badge's red; every other
+   할 일 (가공 · 진행 중 · 경매 · 충분) in the plain text colour - the bar stays, colour is not the only sign */
+#tab-mats table.mats td.i.bad, #tab-mats tr.lack td.name { color: var(--red); }
+/* too narrow for a name beside the numbers: the name its own line above them (renderer matsTight) */
+#tab-mats.tight table.mats th:first-child { width: 0; padding: 0; font-size: 0; }
+#tab-mats.tight table.mats th.r { width: 27%; }
+#tab-mats.tight table.mats th.i { width: 19%; }
+#tab-mats.tight table.mats tr.nm td { border-bottom: 0; padding-bottom: 0; }
+#tab-mats.tight table.mats tr.nums td.name { padding: 0; }
 .rdot.blue { background: var(--sky); }
 #tab-store .chips.sub { margin-bottom: 3px; gap: 3px; }
 .pill.unnamed { background: #c98a1c; }

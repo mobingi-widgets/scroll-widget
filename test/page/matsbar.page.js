@@ -83,6 +83,19 @@ app.whenReady().then(async () => {
       by['강철괴'].bars === Math.min(4, Math.ceil(sec / steel.need)) && by['강철괴'].tip.sub === `확보 ${Math.round((sec / steel.need) * 100)}% · 이번 주 남은 양 기준`
       && by['강철괴'].tip.rows.some(([k]) => k === '본캐') && by['강철괴'].tip.rows.some(([k]) => k === '캐릭터A'), JSON.stringify(by['강철괴']));
     const kinds = new Set(Object.values(by).map((r) => r.icon));
+    const todos = await js("Object.fromEntries([...document.querySelectorAll('#tab-mats table.mats tr')].slice(1).map((tr) => [tr.cells[0].textContent.replace(/^[◆↳ ]+/, '').replace(/ ·\d+$/, ''), [(tr.querySelector('.micon') || { classList: [] }).classList[1], tr.cells[4].textContent]]))");
+    t.check('할 일 = the icon and one count: 채집 -n, 가공 n, 제작 n, 옮기기 n, 진행 +n; 충분 none', Object.values(todos).every(([k, q]) =>
+      k === 'ok' ? q === '' : k === 'gather' ? /^−[\d,.k]+\??$/.test(q) : k === 'wait' ? /^\+/.test(q) : /^[\d,.k]+\??$/.test(q)), JSON.stringify(todos));
+    const reds = await js(`[...document.querySelectorAll('#tab-mats table.mats tr')].slice(1).map((tr) => {
+      const red = getComputedStyle(document.documentElement).getPropertyValue('--red').trim();
+      const toRgb = (c) => { const d = document.createElement('i'); d.style.color = c; document.body.append(d); const v = getComputedStyle(d).color; d.remove(); return v; };
+      const R = toRgb(red);
+      return [(tr.querySelector('.micon') || { classList: [] }).classList[1], getComputedStyle(tr.cells[0]).color === R, getComputedStyle(tr.cells[4]).color === R,
+        tr.tipModel && String(tr.tipModel.note || '').split('\\n')[0]];
+    })`);
+    t.check('red only for a real shortage (the pickaxe): its name and count in --red, the tooltip\'s first line 부족 n — 채집 · 구매; 가공 · 진행 · 경매 · 충분 plain',
+      reds.some(([k]) => k === 'gather') && reds.every(([k, name, cnt, first]) => (k === 'gather') === name && name === cnt && (k !== 'gather' || /^부족 [\d,]+ — 채집 · 구매$/.test(first))),
+      JSON.stringify(reds));
     t.check('할 일 = one icon per row, each a kind with words (the tooltip says them)', Object.values(by).every((r) => r.icon && r.tip.note)
       && [...kinds].every((k) => ['gather', 'alter', 'craft', 'move', 'wait', 'bought', 'ok'].includes(k)), JSON.stringify([...kinds]));
     t.check('...the header lists every icon\'s word', /채집 · 구매 · 가공 · 제작 · 계정 창고로 옮기기/.test(await js("document.querySelectorAll('#tab-mats table.mats th')[4].dataset.tip || ''")));
@@ -91,16 +104,16 @@ app.whenReady().then(async () => {
 
     // no sideways scroll; the numbers whole, short when narrow
     const fit = () => js(`(() => { const box = document.getElementById('tab-mats');
-      return { over: box.scrollWidth - box.clientWidth, cut: [...box.querySelectorAll('table.mats td.r, table.mats th.r')].filter((c) => c.scrollWidth > c.clientWidth + 1).map((c) => c.textContent),
-        steel: [...box.querySelectorAll('table.mats tr')].find((tr) => /강철괴/.test(tr.cells[0].textContent)).cells[2].textContent }; })()`);
+      return { over: box.scrollWidth - box.clientWidth, nameW: Math.round(box.querySelector('table.mats th').getBoundingClientRect().width), cut: [...box.querySelectorAll('table.mats td.r, table.mats th.r, table.mats td.i')].filter((c) => c.scrollWidth > c.clientWidth + 1).map((c) => c.textContent),
+        steel: (() => { const tr = [...box.querySelectorAll('table.mats tr')].find((x) => /강철괴/.test(x.cells[0].textContent)); return (tr.classList.contains('nm') ? tr.nextElementSibling : tr).cells[2].textContent; })(), tight: box.classList.contains('tight'), names: [...box.querySelectorAll('table.mats td.name')].filter((c) => c.textContent).every((c) => c.getBoundingClientRect().width > 60) }; })()`);
     for (const [w, text] of [[180, 1], [180, 1.5], [278, 1], [278, 1.5]]) {
       ov.setContentSize(w, 760);
       ov.webContents.send('feed', { type: 'window', text: text * 100, align: 'left', expanded: true });
       await wait(300);
       const f = await fit();
       const wide = w === 278 && text === 1;
-      t.check(`width ${w}, 글자 ${text * 100}%: no sideways scroll, three numbers whole${wide ? '' : ', short (1.6k)'}`,
-        f.over <= 0 && !f.cut.length && f.steel === (wide ? '1,640' : '1.6k'), JSON.stringify(f));
+      t.check(`width ${w}, 글자 ${text * 100}%: no sideways scroll, three numbers and 할 일 whole, every name readable (a line of its own when too narrow)${wide ? '' : ', short (1.6k)'}`,
+        f.over <= 0 && !f.cut.length && f.names && f.steel === (wide ? '1,640' : '1.6k'), JSON.stringify(f));
       await shot(`mats-${w}-${text * 100}`, 460);
     }
     ov.setContentSize(330, 760);

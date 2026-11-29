@@ -925,24 +925,28 @@ window.__matIcons = () => Object.keys(MAT_ICONS).map((k) => [k, MAT_WORDS[k], ma
 function matTodo(r, mainKnown) {
   const lines = [];
   let kind = 'ok';
-  let cls = 'good';
-  if (r.bought) { kind = 'bought'; cls = 'good'; lines.push('경매로 삼 — 하위 재료는 이 몫을 빼고 셈'); }
+  let cls = '';                        // colour only for a real shortage (user 2026-11-29): red = gather / buy
+  let q = null;                       // the one count beside the icon (user 2026-11-29): {v, pre, post}
+  if (r.bought) {
+    kind = 'bought'; cls = ''; lines.push('경매로 삼 — 하위 재료는 이 몫을 빼고 셈');
+    if (r.short) { q = { v: r.short, pre: '−' }; lines.push(`경매로 채울 몫 ${fmt(r.short)}`); }
+  }
   if (r.alter_runs) {
-    kind = 'alter'; cls = 'hot';
+    kind = 'alter'; cls = ''; q = { v: r.alter_runs, post: r.alter_known ? '' : '?' };
     lines.push(`부족 ${fmt(r.short)} → 가공 ${r.alter_runs}회${r.alter_known ? '' : '?'}` + (r.facility ? ` (${r.facility}` + (r.alter_secs ? `, 약 ${hms(r.alter_secs)}` : '') + ')' : '')
       + (r.alter_known ? '' : ' — 투입 재료를 아직 몰라 하위 재료가 빠졌습니다'));
   } else if (r.short && !r.bought) {
-    kind = 'gather'; cls = r.unsure ? 'hot' : 'bad';
-    lines.push(r.unsure ? `부족 ${fmt(r.short)}? — 본캐 보유를 아직 몰라 0으로 셉니다` : `부족 ${fmt(r.short)} — 채집하거나 구매`);
+    kind = 'gather'; cls = r.unsure ? '' : 'bad'; q = { v: r.short, pre: '−', post: r.unsure ? '?' : '' };
+    lines.push(r.unsure ? `부족 ${fmt(r.short)}? — 본캐 보유를 아직 몰라 0으로 셉니다` : `부족 ${fmt(r.short)} — 채집 · 구매`);
     if (r.hint) lines.push(r.hint);
   } else if (r.move) {
-    kind = 'move'; cls = 'hot';
+    kind = 'move'; cls = ''; q = { v: r.move };
   } else if (r.incoming && r.need > r.account + r.main) {
-    kind = 'wait'; cls = 'good'; lines.push(`가공 중인 ${fmt(r.incoming)}개가 끝나면 충족`);
+    kind = 'wait'; cls = ''; q = { v: r.incoming, pre: '+' }; lines.push(`가공 중인 ${fmt(r.incoming)}개가 끝나면 충족`);
   }
   if (r.move) lines.push(`본캐 가방에서 계정 창고로 ${fmt(r.move)}개`);
   if (!lines.length) lines.push(mainKnown ? '이미 충분' : '충분(본캐 보유 미확인)');
-  return { kind, cls, lines };
+  return { kind, cls, lines, q };
 }
 
 function drawAllMats(box) {
@@ -952,7 +956,9 @@ function drawAllMats(box) {
   const mainKnown = !!(A.main_live || A.main_seen);
   const mainState = A.main_live ? '접속 중' : A.main_seen ? `마지막 확인 ${String(A.main_seen).slice(5, 16)}` : '아직 못 봄 — 그동안 0으로 셉니다';
   const short = innerWidth < 260 * textScale();
+  const tight = matsTight();
   box.classList.toggle('short', short);
+  box.classList.toggle('tight', tight);
   const num = (v) => (!v ? '·' : !short && v < 10000 ? fmt(v) : kNum(v));
   const pct = (x) => `${Math.round(x * 100)}%`;
   const me = (snap.char && snap.char.name) || '접속 캐릭터';
@@ -975,14 +981,31 @@ function drawAllMats(box) {
     if (need && secured > 0) tr.style.backgroundImage = barLayers(secured / need);
     const ic = el('td', `i ${todo.cls}`);
     ic.appendChild(matIcon(todo.kind));
-    tr.append(name, el('td', 'r', need ? num(need) : '·'), el('td', 'r', num(mine)), el('td', 'r', num(acc)), ic);
+    if (todo.q && todo.q.v) ic.appendChild(span('qty', `${todo.q.pre || ''}${num(todo.q.v)}${todo.q.post || ''}`));
+    if (!tight) {
+      tr.append(name, el('td', 'r', need ? num(need) : '·'), el('td', 'r', num(mine)), el('td', 'r', num(acc)), ic);
+      setTip(tr, tip);
+      return tr;
+    }
+    // too narrow for a name beside the numbers: the name a line of its own above them (nothing hidden, nothing cut)
+    // (the columns go by percent there - style.css: the name and 할 일 share the first line, the numbers the second)
+    const top = el('tr', `${cls} nm`);
+    name.colSpan = 3;
+    ic.colSpan = 2;
+    top.append(name, ic);
+    top.style.backgroundImage = tr.style.backgroundImage;
+    tr.classList.add('nums');
+    tr.append(el('td', 'name'), el('td', 'r', need ? num(need) : '·'), el('td', 'r', num(mine)), el('td', 'r', num(acc)), el('td', 'i'));
+    setTip(top, tip);
     setTip(tr, tip);
-    return tr;
+    const f = document.createDocumentFragment();
+    f.append(top, tr);
+    return f;
   };
   // shared products first
   for (const p of A.pooled) {
     const n = el('td', 'name', `◆ ${p.item}`);
-    const todo = p.crafts ? { kind: 'craft', cls: 'hot', lines: [`${fmt(p.want - p.made)}개 더 — 제작 ${p.crafts}회 (1회 ${p.per}개)`] } : { kind: 'ok', cls: 'good', lines: ['이미 충분'] };
+    const todo = p.crafts ? { kind: 'craft', cls: '', q: { v: p.crafts }, lines: [`${fmt(p.want - p.made)}개 더 — 제작 ${p.crafts}회 (1회 ${p.per}개)`] } : { kind: 'ok', cls: '', lines: ['이미 충분'] };
     t.appendChild(row(n, 'pooled', p.want, p.mine, p.account, p.made, todo, {
       title: p.item, sub: `확보 ${pct(p.want ? p.made / p.want : 1)} · 이번 주 남은 양 기준`,
       rows: [['필요', fmt(p.want)], ['계정 창고', fmt(p.account)], ['본캐', mainKnown ? fmt(p.main) : '?'], [me, fmt(p.mine)]],
@@ -1002,7 +1025,7 @@ function drawAllMats(box) {
     for (const [p, q] of Object.entries(r.from_parents)) note.push(`${p} 가공에 ${fmt(q)}`);
     if (r.not_storable) note.push('계정 창고 불가 — 본캐 보유분만 셈');
     note.push(`쓰는 곳: ${r.users.join(', ')}`);
-    t.appendChild(row(n, `${r.level ? 'sub' : ''}${r.zero || r.cut ? ' quiet' : ''}${r.zero ? ' zero' : ''}`, r.need, r.mine, r.account, secured, todo, {
+    t.appendChild(row(n, `${r.level ? 'sub' : ''}${r.zero || r.cut ? ' quiet' : ''}${r.zero ? ' zero' : ''}${todo.cls === 'bad' ? ' lack' : ''}`, r.need, r.mine, r.account, secured, todo, {
       title: r.name,
       sub: r.need ? `확보 ${pct(secured / r.need)} · 이번 주 남은 양 기준` : '이번 주 필요 없음',
       rows: [['필요', fmt(r.need)], ['계정 창고', fmt(r.account)], ['본캐', mainKnown ? fmt(r.main) : '?'], [me, fmt(r.mine)],
@@ -1156,7 +1179,14 @@ const kNum = (v) => (v < 1000 ? String(v) : v < 10000 ? `${Math.floor(v / 100) /
 // past BAR_LAYERS the last layer stays full - the exact value is in the tooltip
 const BAR_LAYERS = 4;
 let storeShort = null;
-addEventListener('resize', () => { if (snap && snap.store && (innerWidth < 260 * textScale()) !== storeShort) kept(() => { drawStore(); drawMats(); }); });
+// 계정 재료: the four number columns (style.css, short widths) leave no room for a name -> two lines a material
+const matsTight = () => innerWidth - 30 < (3 * 27 + 40) * textScale() + 40;
+let layoutWas = null;
+addEventListener('resize', () => {
+  const now = `${innerWidth < 260 * textScale()}|${matsTight()}`;
+  if (snap && snap.store && now !== layoutWas) kept(() => { drawStore(); drawMats(); });
+  layoutWas = now;
+});
 function barLayers(ratio) {
   const out = [];
   for (let i = 0; i < BAR_LAYERS && ratio > i; i++) {
