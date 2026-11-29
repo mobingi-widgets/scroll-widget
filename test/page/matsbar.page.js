@@ -85,7 +85,7 @@ app.whenReady().then(async () => {
     const kinds = new Set(Object.values(by).map((r) => r.icon));
     t.check('할 일 = one icon per row, each a kind with words (the tooltip says them)', Object.values(by).every((r) => r.icon && r.tip.note)
       && [...kinds].every((k) => ['gather', 'alter', 'craft', 'move', 'wait', 'bought', 'ok'].includes(k)), JSON.stringify([...kinds]));
-    t.check('...the header lists every icon\'s word', /채집 · 구매 · 개조 · 제작 · 계정 창고로 옮기기/.test(await js("document.querySelectorAll('#tab-mats table.mats th')[4].dataset.tip || ''")));
+    t.check('...the header lists every icon\'s word', /채집 · 구매 · 가공 · 제작 · 계정 창고로 옮기기/.test(await js("document.querySelectorAll('#tab-mats table.mats th')[4].dataset.tip || ''")));
     t.check('the auction switch here too (4: + 상급 목재)', JSON.stringify(await js("[...document.querySelectorAll('#tab-mats .auction .chip')].map((c) => c.textContent)")) === '["합금강괴","상급 옷감","상급 가죽","상급 목재"]');
     await shot('mats-before');
 

@@ -503,9 +503,9 @@ function drawCompact() {
     const alt = A.rows.filter((r) => r.alter_runs);
     const mv = A.rows.filter((r) => r.move > 0);
     const maybe = sh.some((r) => r.unsure);
-    if (sh.length) st.appendChild(chip(`부족 ${sh.length}${maybe ? '?' : ''}`, 'red', `${snap.overall.target}캐릭 전체 — 캐거나 사야 할 것 (부족 / 필요, 상위 보유·개조 진행분을 빼고 전개)\n` +
+    if (sh.length) st.appendChild(chip(`부족 ${sh.length}${maybe ? '?' : ''}`, 'red', `${snap.overall.target}캐릭 전체 — 캐거나 사야 할 것 (부족 / 필요, 상위 보유·가공 진행분을 빼고 전개)\n` +
       sh.slice(0, 12).map((r) => `${r.name} ${fmt(r.short)}${r.unsure ? '?' : ''} / ${fmt(r.need)}${r.hint ? ' · ' + r.hint : ''}`).join('\n') +
-      (alt.length ? '\n개조: ' + alt.map((r) => `${r.name} ${r.alter_runs}회`).join(' · ') : '') +
+      (alt.length ? '\n가공: ' + alt.map((r) => `${r.name} ${r.alter_runs}회`).join(' · ') : '') +
       (maybe ? '\n? = 본캐 가방·창고 미확인 — 본캐로 한 번 접속하면 정확해짐' : '')));
     if (mv.length) st.appendChild(chip(`옮김 ${mv.length}`, 'yellow', '본캐 가방 → 계정 창고로 옮길 것 (보조가 쓰도록)\n' +
       mv.map((r) => `${r.name} ${fmt(r.move)}`).join('\n')));
@@ -513,9 +513,9 @@ function drawCompact() {
     const short = (snap.shared_materials || []).filter((m) => m.short > 0 && !m.alter_runs);
     const alt = (snap.shared_materials || []).filter((m) => m.alter_runs);
     if (short.length) {
-      st.appendChild(chip(`부족 ${short.length}`, 'red', '접속 캐릭터의 남은 제작에 모자란 재료 (부족 / 필요, 상위 보유·개조 진행분을 빼고 전개)\n' +
+      st.appendChild(chip(`부족 ${short.length}`, 'red', '접속 캐릭터의 남은 제작에 모자란 재료 (부족 / 필요, 상위 보유·가공 진행분을 빼고 전개)\n' +
         short.slice(0, 12).map((m) => `${m.name} ${fmt(m.short)} / ${fmt(m.need)}`).join('\n') +
-        (alt.length ? '\n개조: ' + alt.map((m) => `${m.name} ${m.alter_runs}회`).join(' · ') : '')));
+        (alt.length ? '\n가공: ' + alt.map((m) => `${m.name} ${m.alter_runs}회`).join(' · ') : '')));
     }
   }
 
@@ -886,10 +886,10 @@ function drawMats() {
   if (!mats.length) { box.appendChild(el('div', 'empty', '남은 재료 없음')); return; }
   const t = el('table');
   const h = el('tr');
-  for (const [txt, cls, tip] of [['재료', '', '·n = 쓰는 품목 수 · ↳ = 위 재료의 개조 재료'],
+  for (const [txt, cls, tip] of [['재료', '', '·n = 쓰는 품목 수 · ↳ = 위 재료의 가공 재료'],
     ['필요', 'r', '대성공 없는 최악 기준'],
     ['보유', 'r', '가방 · 캐릭터 창고 · 계정 창고'],
-    ['할 일', 'r', '−n = 부족 · 개조 n = 개조 횟수 · ✓⏳ = 개조가 끝나면 충족']]) {
+    ['할 일', 'r', '−n = 부족 · 가공 n = 가공 횟수 · ✓⏳ = 가공가 끝나면 충족']]) {
     const th = el('th', cls, txt);
     th.title = tip;
     h.appendChild(th);
@@ -913,7 +913,7 @@ const MAT_ICONS = {
   bought: '<path d="M2.5 8.2V2.5h5.7l6 6-5.7 5.7z"/><circle cx="5.4" cy="5.4" r="1"/>',
   ok: '<path d="M3 8.5l3.2 3.2L13 4.8"/>',
 };
-const MAT_WORDS = { gather: '채집 · 구매', alter: '개조', craft: '제작', move: '계정 창고로 옮기기', wait: '개조 진행 중 — 끝나면 충족', bought: '경매 구매', ok: '충분' };
+const MAT_WORDS = { gather: '채집 · 구매', alter: '가공', craft: '제작', move: '계정 창고로 옮기기', wait: '가공 진행 중 — 끝나면 충족', bought: '경매 구매', ok: '충분' };
 function matIcon(kind) {
   const s = span(`micon ${kind}`);
   s.innerHTML = `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">${MAT_ICONS[kind]}</svg>`;
@@ -929,7 +929,7 @@ function matTodo(r, mainKnown) {
   if (r.bought) { kind = 'bought'; cls = 'good'; lines.push('경매로 삼 — 하위 재료는 이 몫을 빼고 셈'); }
   if (r.alter_runs) {
     kind = 'alter'; cls = 'hot';
-    lines.push(`부족 ${fmt(r.short)} → 개조 ${r.alter_runs}회${r.alter_known ? '' : '?'}` + (r.facility ? ` (${r.facility}` + (r.alter_secs ? `, 약 ${hms(r.alter_secs)}` : '') + ')' : '')
+    lines.push(`부족 ${fmt(r.short)} → 가공 ${r.alter_runs}회${r.alter_known ? '' : '?'}` + (r.facility ? ` (${r.facility}` + (r.alter_secs ? `, 약 ${hms(r.alter_secs)}` : '') + ')' : '')
       + (r.alter_known ? '' : ' — 투입 재료를 아직 몰라 하위 재료가 빠졌습니다'));
   } else if (r.short && !r.bought) {
     kind = 'gather'; cls = r.unsure ? 'hot' : 'bad';
@@ -938,7 +938,7 @@ function matTodo(r, mainKnown) {
   } else if (r.move) {
     kind = 'move'; cls = 'hot';
   } else if (r.incoming && r.need > r.account + r.main) {
-    kind = 'wait'; cls = 'good'; lines.push(`개조 중인 ${fmt(r.incoming)}개가 끝나면 충족`);
+    kind = 'wait'; cls = 'good'; lines.push(`가공 중인 ${fmt(r.incoming)}개가 끝나면 충족`);
   }
   if (r.move) lines.push(`본캐 가방에서 계정 창고로 ${fmt(r.move)}개`);
   if (!lines.length) lines.push(mainKnown ? '이미 충분' : '충분(본캐 보유 미확인)');
@@ -959,7 +959,7 @@ function drawAllMats(box) {
   const t = el('table', 'mats');
   const h = el('tr');
   for (const [txt, cls, tip] of [
-    ['재료', '', `${A.target}명 전체 — 이번 주 남은 퀘스트의 재료 · ◆ = 본캐가 전원 몫을 만드는 품목 · ↳ = 위 재료의 개조 재료\n막대 = 확보율: (계정 + 본캐) ÷ 필요 — 이번 주 남은 양 기준(창고 탭은 한 주 전체) · 100%마다 한 겹 더 진하게` +
+    ['재료', '', `${A.target}명 전체 — 이번 주 남은 퀘스트의 재료 · ◆ = 본캐가 전원 몫을 만드는 품목 · ↳ = 위 재료의 가공 재료\n막대 = 확보율: (계정 + 본캐) ÷ 필요 — 이번 주 남은 양 기준(창고 탭은 한 주 전체) · 100%마다 한 겹 더 진하게` +
       (A.unseen ? `\n이번 주에 아직 안 본 ${A.unseen}명은 14종 모두 남은 것으로 셉니다` : '')],
     ['필요', 'r', '이번 주 남은 양 · 대성공 없는 최악 기준'],
     ['캐릭', 'r', `지금 접속한 캐릭터(${me})의 가방 + 캐릭터 창고`],
@@ -999,14 +999,14 @@ function drawAllMats(box) {
     const note = [...todo.lines];
     if (r.cut) note.push(`${r.cut_by} 경매 구매로 ${fmt(r.cut)} 빠짐${r.zero ? ' — 이번 주 필요 없음' : ''}`);
     if (r.direct) note.push(`직속 ${fmt(r.direct)} (본캐 몫 ${fmt(r.need_main - Object.values(r.from_parents).reduce((a, b) => a + b, 0))} · 보조 몫 ${fmt(r.need_alt)})`);
-    for (const [p, q] of Object.entries(r.from_parents)) note.push(`${p} 개조에 ${fmt(q)}`);
+    for (const [p, q] of Object.entries(r.from_parents)) note.push(`${p} 가공에 ${fmt(q)}`);
     if (r.not_storable) note.push('계정 창고 불가 — 본캐 보유분만 셈');
     note.push(`쓰는 곳: ${r.users.join(', ')}`);
     t.appendChild(row(n, `${r.level ? 'sub' : ''}${r.zero || r.cut ? ' quiet' : ''}${r.zero ? ' zero' : ''}`, r.need, r.mine, r.account, secured, todo, {
       title: r.name,
       sub: r.need ? `확보 ${pct(secured / r.need)} · 이번 주 남은 양 기준` : '이번 주 필요 없음',
       rows: [['필요', fmt(r.need)], ['계정 창고', fmt(r.account)], ['본캐', mainKnown ? fmt(r.main) : '?'], [me, fmt(r.mine)],
-        ...(r.incoming ? [['개조 진행 중', `+${fmt(r.incoming)}`]] : [])],
+        ...(r.incoming ? [['가공 진행 중', `+${fmt(r.incoming)}`]] : [])],
       note: note.join('\n'),
     }));
   }
@@ -1023,20 +1023,20 @@ function ledgerRow(r, mode, mainKnown) {
   if (r.level) n.style.paddingLeft = `${2 + r.level * 4}px`;
   const why = [`필요 ${fmt(r.need)}`];
   if (r.direct) why.push(`  직속 ${fmt(r.direct)}` + (mode === 'all' ? ` (본캐 몫 ${fmt(r.need_main - Object.values(r.from_parents).reduce((a, b) => a + b, 0))} · 보조 몫 ${fmt(r.need_alt)})` : ''));
-  for (const [p, q] of Object.entries(r.from_parents)) why.push(`  ${p} 개조에 ${fmt(q)}`);
+  for (const [p, q] of Object.entries(r.from_parents)) why.push(`  ${p} 가공에 ${fmt(q)}`);
   why.push(`공급: ${mode === 'all' ? `계정 ${fmt(r.account)} · 본캐 ${mainKnown ? fmt(r.main) : '?'}` : `보유 ${fmt(r.main + r.account)}`}` +
-    (r.incoming ? ` · 개조 진행 중 +${fmt(r.incoming)}` : ''));
+    (r.incoming ? ` · 가공 진행 중 +${fmt(r.incoming)}` : ''));
   if (r.not_storable) why.push('계정 창고 불가 — 본캐 보유분만 셈');
   why.push(`쓰는 곳: ${r.users.join(', ')}`);
   if (r.hint) why.push(r.hint);
   n.title = why.join('\n');
 
-  // −n = short (gather / buy) · 개조 n = altering runs (their inputs are the rows below)
+  // −n = short (gather / buy) · 가공 n = altering runs (their inputs are the rows below)
   // · →n = move from the main's bag to account storage · ✓⏳ = covered once the altering lands
   let todo;
   if (r.alter_runs) {
-    todo = el('td', 'r hot nw', `개조 ${r.alter_runs}${r.alter_known ? '' : '?'}`);
-    todo.title = `부족 ${fmt(r.short)} → 개조 ${r.alter_runs}회` + (r.facility ? ` (${r.facility}` + (r.alter_secs ? `, 약 ${hms(r.alter_secs)}` : '') + ')' : '') +
+    todo = el('td', 'r hot nw', `가공 ${r.alter_runs}${r.alter_known ? '' : '?'}`);
+    todo.title = `부족 ${fmt(r.short)} → 가공 ${r.alter_runs}회` + (r.facility ? ` (${r.facility}` + (r.alter_secs ? `, 약 ${hms(r.alter_secs)}` : '') + ')' : '') +
       (r.alter_known ? '' : '\n투입 재료를 아직 몰라 하위 재료가 빠졌습니다');
   } else if (r.short && r.unsure) {
     todo = el('td', 'r hot nw', `−${fmt(r.short)}?`);
@@ -1049,7 +1049,7 @@ function ledgerRow(r, mode, mainKnown) {
     todo.title = `본캐 가방에서 계정 창고로 ${fmt(r.move)}개`;
   } else if (r.incoming && r.need > r.account + r.main) {
     todo = el('td', 'r good nw', '✓⏳');
-    todo.title = `개조 중인 ${fmt(r.incoming)}개가 끝나면 충족`;
+    todo.title = `가공 중인 ${fmt(r.incoming)}개가 끝나면 충족`;
   } else todo = el('td', 'r good', '✓');
   if (r.move && (r.short || r.alter_runs)) { todo.textContent += ` →${fmt(r.move)}`; todo.title += `\n본캐 가방 → 계정 창고 ${fmt(r.move)}`; }
   if (r.hint && r.short && !r.alter_runs) todo.title += `\n${r.hint}`;

@@ -112,7 +112,7 @@ app.whenReady().then(async () => {
       if (zz === 1) {
         const txt = await js("[...document.querySelectorAll('#warn li')].map((e) => e.textContent)");
         t.check('consent card: the official AI connector, crafting only, wings 5 a call (the menu\'s −5), a card per order, the walk, the game\'s AI-run check, the connector, kept / 철회',
-          txt.length === 8 && /공식 AI 커넥터/.test(txt[0]) && /MM AI 에이전트/.test(txt[0]) && /제작에만 해당/.test(txt[1]) && /채집·개조는 하지 않습니다/.test(txt[1])
+          txt.length === 8 && /공식 AI 커넥터/.test(txt[0]) && /MM AI 에이전트/.test(txt[0]) && /제작에만 해당/.test(txt[1]) && /채집·가공는 하지 않습니다/.test(txt[1])
           && /정령의 날개 5/.test(txt[2]) && /−5/.test(txt[2]) && /확인 카드/.test(txt[3]) && /제작 시설로 걸어갑니다/.test(txt[4]) && /대신 누르지 않습니다/.test(txt[5])
           && /일주일간 쓰지 않으면/.test(txt[6]) && /다음부터는 묻지 않습니다/.test(txt[7]) && /소모 기능 동의의 철회/.test(txt[7]), JSON.stringify(txt));
         t.check('...nowhere "게임 내 지시" (renamed, user 2026-11-29)', !(await js("document.body.textContent.includes('게임 내 지시')")));

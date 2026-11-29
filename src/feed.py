@@ -255,7 +255,7 @@ def read_wings():
 
 def recent_runs(limit=5):
     """Paid commands from today's run log - what the crafting session just did."""
-    label = {"execute_crafting": "제작", "execute_gathering": "채집", "execute_altering": "개조",
+    label = {"execute_crafting": "제작", "execute_gathering": "채집", "execute_altering": "가공",
              "complete_altering_work": "수령"}
     events = game.read_events(limit=400)
     out = []

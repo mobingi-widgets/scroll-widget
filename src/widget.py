@@ -160,8 +160,8 @@ SPEC = [
        "recipe <품목> --input 재료:n ... [--per-work 3] [--seconds N] [--facility F] [--work 작업명] | recipe <품목> off]",
        "catalog recipe 강철괴 --input 철괴:3 --seconds 60 --facility \"금속 가공 시설\"",
        '인자 없이 --json: catalog.json 그대로 · 고치면 {"ok":true,"applied":true,"cmd":"catalog ...","file":"catalog","changes":[...]}',
-       "인자 없으면 목록. 새 품목은 item에 --skill·--town 필수. recipe = 개조 레시피 실측값(게임은 부족분만 보여 줘서 "
-       "손으로 재야 함; 위젯의 재료 순소요량 전개가 씀; --work는 개조 목록의 이름이 품목과 다를 때). "
+       "인자 없으면 목록. 새 품목은 item에 --skill·--town 필수. recipe = 가공 레시피 실측값(게임은 부족분만 보여 줘서 "
+       "손으로 재야 함; 위젯의 재료 순소요량 전개가 씀; --work는 가공 목록의 이름이 품목과 다를 때). "
        "바꾼 내용은 widget_edits.jsonl에 남지만 undo 대상은 아님(카탈로그는 프로그램 데이터) — 그래서 remove는 사용자 승인 후 --yes "
        "(없으면 바꿀 내용만). 위젯은 1초 안에 반영.",
        ["usage", "unknown_item", "ambiguous_item", "bad_value", "cannot_write"], True, False),
@@ -441,7 +441,7 @@ def catalog_cmd(out, rest, by, yes):
             out.say("  계정 창고 불가: " + ", ".join(cat["not_storable"]))
         for prod, r in cat.get("alter_recipes", {}).items():
             ins = " · ".join("%s %d" % kv for kv in (r.get("inputs") or {}).items()) or "투입 미측정"
-            out.say("  개조 %s ×%d: %s / %s초 / %s" % (prod, r.get("per_work", 3), ins, r.get("seconds") or "?", r.get("facility") or "?"))
+            out.say("  가공 %s ×%d: %s / %s초 / %s" % (prod, r.get("per_work", 3), ins, r.get("seconds") or "?", r.get("facility") or "?"))
         return 0
     sub, rest = rest[0], rest[1:]
     label = "catalog " + " ".join([sub] + rest)
