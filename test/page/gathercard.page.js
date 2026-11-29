@@ -26,17 +26,18 @@ app.whenReady().then(async () => {
   try {
     const lib = require(path.join(SRC, 'order-ui.js'));
     const ctx = require(path.join(SHARED, 'ctxmenu.js'));
-    let cfg = { orders: { craft: { edition: lib.KINDS.craft.edition, at: 'x' } } };
+    // (the stand-ins are taken as they are when the pieces load: cfg changes in place, the hooks load after ui exists)
+    const cfg = { orders: { craft: { edition: lib.KINDS.craft.edition, at: 'x' } } };
     const fed = [];
     let menu = null;
-    let ui = null;
-    const hooks = load(path.join(SRC, 'main.js'), ['matMenuItems', 'matMenuAct'], { get cfg() { return cfg; }, orderLib: lib, get orderUi() { return ui; } }).api;
+    let hooks = null;
     const area = screen.getPrimaryDisplay().workArea;
-    ui = lib.create({
-      cfg: () => cfg, saveCfg: (p) => { cfg = { ...cfg, ...p }; }, toFeed: (o) => fed.push(o), toPage: () => {}, notify: () => true, zoom: () => 1,
+    const ui = lib.create({
+      cfg: () => cfg, saveCfg: (p) => { Object.assign(cfg, p); }, toFeed: (o) => fed.push(o), toPage: () => {}, notify: () => true, zoom: () => 1,
       near: () => ({ x: area.x, y: area.y, width: area.width, height: area.height }), avoid: () => [], openMenu: (build, act) => { menu = { build, act }; }, title: '시험',
       matExtra: (name, snap) => hooks.matMenuItems(name, snap), matExtraAct: (id, opt, name) => hooks.matMenuAct(id, opt, name),
     });
+    hooks = load(path.join(SRC, 'main.js'), ['matMenuItems', 'matMenuAct'], { cfg, orderLib: lib, orderUi: ui }).api;
     const G = { label: '채집 100', disabled: false, why: null };
     const snapOf = (g) => ({ type: 'snapshot', items: [], connector: 'ok', status: 'ok', order: null, mat_orders: { 통나무: { gather: g } } });
     ui.onFeed(snapOf(G));
