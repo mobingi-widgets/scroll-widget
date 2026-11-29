@@ -22,7 +22,8 @@ const WIDTH = 380;                     // DIP at the reference game height; zoom
 const DEFAULTS = { on: true, pos: 'top', min: 'info' };
 
 // create({ title, source, settings: () => cfg.toast, save: (patch) => void,
-//          gameRect: () => DIP rect | null, gameVisible: () => bool, zoom: () => number, always? })
+//          gameRect: () => DIP rect | null, gameVisible: () => bool, zoom: () => number, always?, onLog?(id) })
+//   a notice with log: <applog entry id> shows 🪶 and, clicked, calls onLog(id) (the program opens 앱 로그 there)
 //   source = who the "collected while away" summary is from (the program's short name)
 //   always = show without a game window too (screenshots)
 function create(o) {
@@ -80,7 +81,7 @@ function create(o) {
     } else if (action === 'empty') {
       empty = !!arg;
       place();
-    }
+    } else if (action === 'log' && o.onLog) o.onLog(String(arg));     // a 🪶 toast clicked: 앱 로그 at its entry
   });
 
   function place() {
@@ -152,7 +153,8 @@ function create(o) {
     if (list.length === 1) { show(list[0]); return; }
     const top = list.reduce((a, b) => ((LEVEL_RANK[b.level] ?? 0) > (LEVEL_RANK[a.level] ?? 0) ? b : a));
     show({ text: `알림 ${list.length}건 — 마지막: ${list[list.length - 1].text}`, level: top.level === 'action' ? 'action' : 'warn',
-      by: `${o.source} (게임 창이 안 보이는 동안 모은 것)`, detail: list.map((m) => `· ${m.text}`).join('\n') });
+      by: `${o.source} (게임 창이 안 보이는 동안 모은 것)`, detail: list.map((m) => `· ${m.text}`).join('\n'),
+      log: (list.filter((m) => m.log).pop() || {}).log });
   }
 
   function set(patch) {

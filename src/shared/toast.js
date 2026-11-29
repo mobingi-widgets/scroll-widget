@@ -104,6 +104,19 @@ function icons(name) {
   }
   return box;
 }
+// 🪶 after the text: the full story is in 앱 로그 (applog.js) - m.log is its entry's id; a click opens it there
+// (2026-11-29, the user's idea: the least text for the most). None when there is no entry.
+function quill(t, id) {
+  t.log = id || null;
+  let q = t.textEl.querySelector('.quill');
+  if (!t.log) { if (q) q.remove(); return; }
+  if (!q) {
+    q = document.createElement('span');
+    q.className = 'quill';
+    q.textContent = '🪶';
+    t.textEl.insertBefore(q, t.countEl);
+  }
+}
 // the two-line parts of t from m (icons on both sides, the second line)
 function twoLine(t, m) {
   t.headEl.replaceChildren(icons(m.icon), t.textEl, icons(m.icon));
@@ -123,7 +136,8 @@ function show(m) {
   const count = document.createElement('span');
   count.className = 'count';
   text.appendChild(count);
-  const t = { id: m.id || null, text: m.text, sub: '', level: m.level || 'info', el, count: 1, countEl: count, textEl: text, timer: 0 };
+  const t = { id: m.id || null, text: m.text, sub: '', level: m.level || 'info', el, count: 1, countEl: count, textEl: text, timer: 0, log: null };
+  quill(t, m.log);
   if (two) {
     const lines = document.createElement('div');
     lines.className = 'lines';
@@ -136,8 +150,12 @@ function show(m) {
     el.append(dot, lines);
   } else el.append(dot, text);
   el.title = [m.by ? `보낸 이: ${m.by}` : '', m.detail || ''].filter(Boolean).join('\n');
-  // a left click closes it - not in the grace (see the top)
-  el.addEventListener('click', (e) => { if (e.button === 0 && performance.now() >= graceUntil) remove(t); });
+  // a left click closes it - not in the grace (see the top); one with a log entry (🪶) opens 앱 로그 at it too
+  el.addEventListener('click', (e) => {
+    if (e.button !== 0 || performance.now() < graceUntil) return;
+    if (t.log) window.toastHost.send('log', t.log);
+    remove(t);
+  });
   const more = stack.querySelector('.more');
   stack.insertBefore(el, more);
   shown.push(t);
@@ -153,6 +171,7 @@ function update(t, m) {
   t.text = m.text;
   t.level = m.level || 'info';
   t.textEl.firstChild.nodeValue = m.text;
+  quill(t, m.log);
   if (t.subEl) twoLine(t, m);
   t.el.title = [m.by ? `보낸 이: ${m.by}` : '', m.detail || ''].filter(Boolean).join('\n');
   t.count = 1;
@@ -176,13 +195,14 @@ function add(m) {
   const same = shown.find(sameAs) || waiting.find(sameAs);
   if (same && same.el) {               // already on screen: count it and restart its clock
     revive(same);
+    if (m.log) quill(same, m.log);     // the newest entry
     same.count += 1;
     same.countEl.textContent = ` ×${same.count}`;
     grace();
     arm(same, m.sec);
     return;
   }
-  if (same) { same.count = (same.count || 1) + 1; return; }
+  if (same) { same.count = (same.count || 1) + 1; if (m.log) same.log = m.log; return; }
   if (shown.length < MAX) show(m);
   else { waiting.push(m); drawMore(); report(); }
 }

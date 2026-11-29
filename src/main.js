@@ -23,6 +23,8 @@ const ctxLib = require('./shared/ctxmenu');
 const updater = require('./shared/updater');
 const consent = require('./shared/consent');
 const agentLib = require('./agent-ui');
+const applogLib = require('./shared/applog');
+const applogUiLib = require('./shared/applog-ui');
 const toastLib = require('./shared/toast-ui');
 const hitpoll = require('./shared/hitpoll');
 const lockLib = require('./shared/lock');
@@ -63,10 +65,21 @@ function makeUpdateUi() {
     }),
     cfg: () => cfg, saveCfg, near: () => gameRectDip(), avoid: overlayRects,
     // short messages go to the toast window (if toasts are off: dropped, as before); the rest to the page
-    page: (m) => { if (m.type !== 'update-toast' || !notify({ text: m.text, level: m.level, sec: m.sec, by: '업데이트' })) toPage(m); },
+    page: (m) => { if (m.type !== 'update-toast' || !notify(updateToast(m))) toPage(m); },
     quit: () => app.quit(),
     zoom: () => baseZoom,                  // the update window reads at the overlay's text size
   });
+}
+
+// an update toast in plain words: a failed check's error text goes to 앱 로그 (🪶), warnings are logged as they are
+function updateToast(m) {
+  const failed = /^업데이트 확인 실패: ([\s\S]*)$/.exec(m.text || '');
+  if (failed) {
+    const e = logLine('warn', '업데이트', '업데이트를 확인하지 못했습니다', failed[1]);
+    return { text: '업데이트를 확인하지 못했습니다', level: m.level, sec: m.sec, by: '업데이트', log: e ? e.id : null };
+  }
+  if (m.level === 'warn') logLine('warn', '업데이트', m.text);
+  return { text: m.text, level: m.level, sec: m.sec, by: '업데이트' };
 }
 
 // ☰ → AI 에이전트 연결 (agent-ui.js, user 2026-11-29): what an agent can do through src/widget.py, and the text to
@@ -207,11 +220,19 @@ function ago(t) {
   return s < 60 ? `${s}초` : s < 3600 ? `${Math.floor(s / 60)}분` : `${Math.floor(s / 3600)}시간`;
 }
 
+// Problems in plain words (user 2026-11-29: no error text for people - it goes to 앱 로그, and the toast gets 🪶).
+// A loading screen (a character switch, a dungeon entry) breaks the game reads for a moment: offline counts only
+// after OFFLINE_GRACE_SEC. The connector off (exit 5 with the game window there - the game turns it off after a week
+// unused) asks for the one thing to do.
+const OFFLINE_GRACE_SEC = 60;
+const CONNECTOR_GRACE_SEC = 120;        // the login screen answers exit 5 too: longer before asking
 function problems() {
   const out = [];
   const paused = autoHidden();          // hidden for want of a game: the feed waits on purpose (no game reads)
-  if (sync.feedDead) out.push(`피드 재시작 중 — ${sync.message}`);
-  else if (sync.status === 'offline' && !paused) out.push(`게임 연결 끊김 — ${sync.message || '재시도 중'}`);
+  const off = sync.status === 'offline' ? Date.now() / 1000 - (sync.offSince || 0) : 0;
+  if (sync.feedDead) out.push('위젯이 멈춰 다시 시작하는 중');
+  else if (off && !paused && sync.connector === 'off' && game.found && off > CONNECTOR_GRACE_SEC) out.push('게임 설정에서 AI 커넥터를 켜 주세요');
+  else if (off > OFFLINE_GRACE_SEC && !paused && !(sync.connector === 'off' && game.found)) out.push('게임과의 연결이 끊겼습니다');
   // no game window is not a problem to warn about: the overlay turns into a plain window (appMode) or hides
   if (sync.t && Date.now() / 1000 - sync.t > STALE_SEC && !paused) out.push(`갱신 멈춤 (${ago(sync.t)} 전이 마지막)`);
   if (sync.char && sync.char.provisional) out.push(`처음 보는 캐릭터 — 기존 캐릭터인지 확인 필요 (${sync.char.job} · 가방 ${sync.char.weight})`);
@@ -226,19 +247,73 @@ function updateTray() {
   if (trayUi) trayUi.update({ hidden: hiddenNow(), why: cfg.show !== 'hidden' && autoHidden() ? '게임 없음' : '', problem: (problems()[0] || '').split(' — ')[0] });
 }
 
+// the same problem with a new time ("갱신 멈춤 (3분 전이 마지막)") is not a new one
+function problemKey(p) {
+  return p.split(' — ')[0].replace(/\s*\(.*$/, '').replace(/\d+/g, '#');
+}
+// what a problem line leaves out, for 앱 로그 (none: no 🪶)
+function problemDetail(p) {
+  if (p.startsWith('위젯이 멈춰')) return sync.message;
+  if (p.startsWith('게임 설정에서 AI 커넥터')) return `게임 창 있음 · 게임 조회가 ${ago(sync.offSince || 0)}째 exit 5 (커넥터가 닫힘 - 게임은 일주일 안 쓰면 끔)\n${sync.message || ''}`.trim();
+  if (p.startsWith('게임과의 연결이')) return `${ago(sync.offSince || 0)}째 · ${sync.message || '재시도 중'}`;
+  return '';
+}
+
 function pushProblems() {
   const list = problems();
-  const key = JSON.stringify(list);
+  const key = JSON.stringify(list.map(problemKey));
   if (key !== lastProblems) {
     lastProblems = key;
     toPage({ type: 'problems', list });
     updateTray();
-    // a problem that just appeared also gets a toast (the ⚠ on the ☰ stays until it is gone)
+    // a problem that just appeared also gets a toast (the ⚠ on the ☰ stays until it is gone), its detail in 앱 로그
     for (const p of list) {
-      const head = p.split(' — ')[0];
-      if (!knownProblems.has(head)) notify({ text: p, level: 'warn', by: '위젯' });
+      if (knownProblems.has(problemKey(p))) continue;
+      const detail = problemDetail(p);
+      const [level, src] = p.startsWith('위젯이 멈춰') ? ['error', '위젯'] : p.startsWith('처음 보는 캐릭터') ? ['info', '기록'] : ['warn', '게임 연결'];
+      const e = logLine(level, src, p, detail);
+      notify({ text: p, level: 'warn', by: '위젯', log: e && detail ? e.id : null });
     }
-    knownProblems = new Set(list.map((p) => p.split(' — ')[0]));
+    knownProblems = new Set(list.map(problemKey));
+  }
+}
+
+// ------------------------------------------------------------------- 앱 로그
+// applog.js: <settings>\logs\YYYY-MM-DD.jsonl, 30 days; ☰ → 앱 로그 보기 (applog-ui.js), and a 🪶 toast opens it there.
+// Made on first use (the settings folder is set by then: MOBINGI_WIDGET_USER_DATA, the demo's own).
+let applog = null;
+let logUi = null;
+function appLog() {
+  if (!applog) applog = applogLib.create({ dir: path.join(app.getPath('userData'), 'logs'), app: 'scroll-widget', version: VERSION, dev: DEV });
+  return applog;
+}
+function logLine(level, src, msg, detail) {
+  try { return appLog().log(level, src, msg, detail); } catch { return null; }
+}
+function logCard(id) {
+  if (!logUi) logUi = applogUiLib.create({ log: appLog(), title: '주간 납품 위젯', zoom: () => baseZoom, near: () => gameRectDip(), avoid: overlayRects });
+  logUi.open(id);
+}
+// the game reads: a drop and its end in 앱 로그 (info - the problem line says the rest); drops 3 times in 10 min = 불안정, said once an hour
+const FLAP_WINDOW_MS = 10 * 60000;
+const FLAP_QUIET_MS = 60 * 60000;
+let flaps = [];
+let flapSaid = 0;
+function syncChanged(was) {
+  if (sync.status === 'offline' && was !== 'offline') {
+    sync.offSince = Date.now() / 1000;
+    logLine('info', '게임 연결', '게임 조회 실패', `${sync.connector === 'off' ? '커넥터 닫힘 (exit 5) · ' : ''}${sync.message || ''}`);
+  } else if (sync.status === 'ok' && was === 'offline') {
+    const secs = Math.round(Date.now() / 1000 - (sync.offSince || Date.now() / 1000));
+    logLine('info', '게임 연결', '게임과 다시 연결됨', `${secs}초 끊김`);
+    const now = Date.now();
+    flaps = flaps.filter((t) => now - t < FLAP_WINDOW_MS).concat(now);
+    if (flaps.length >= 3 && now - flapSaid > FLAP_QUIET_MS) {
+      flapSaid = now;
+      const e = logLine('warn', '게임 연결', '게임과의 연결이 불안정합니다', `10분 동안 ${flaps.length}번 끊겼다가 다시 연결됨 (마지막 ${secs}초)`);
+      notify({ text: '게임과의 연결이 불안정합니다', level: 'warn', by: '위젯', log: e ? e.id : null });
+    }
+    sync.offSince = 0;
   }
 }
 
@@ -409,7 +484,7 @@ function raise() {
   win.moveTop();
   // the update window and the notice stay above the overlay (1.6.2, user report: covered within 2 s);
   // with either up, the tooltip and a toast go back above them (the AI 에이전트 연결 card too)
-  const up = [uui && uui.keepTop(), consent.keepTop(), orderUi && orderUi.keepTop(), agentUi && agentUi.keepTop()];
+  const up = [uui && uui.keepTop(), consent.keepTop(), orderUi && orderUi.keepTop(), agentUi && agentUi.keepTop(), logUi && logUi.keepTop()];
   if (up.some(Boolean)) {
     for (const w of [tipWin, toast && toast.window()]) if (w && !w.isDestroyed() && w.isVisible()) w.moveTop();
   }
@@ -651,11 +726,15 @@ function startFeed() {
         notify({ text: `${c.name} 접속 · 이번 주 ${Math.floor((100 * c.steps) / c.steps_total)}%`, level: 'info', by: '위젯' });
       }
       if (obj.type === 'snapshot') {
+        const was = sync.status;
         Object.assign(sync, { status: obj.status, message: obj.message, t: obj.t, char: obj.char,
           week: obj.week, recordAt: obj.record_updated, recordBy: obj.record_by,
-          wingsReset: obj.wings_daily ? obj.wings_daily.reset : null });
+          wingsReset: obj.wings_daily ? obj.wings_daily.reset : null, connector: obj.connector });
+        syncChanged(was);
       } else if (obj.type === 'status') {
+        const was = sync.status;
         Object.assign(sync, { status: obj.status, message: obj.message });
+        syncChanged(was);
       }
       toPage(obj);
       pushProblems();
@@ -671,6 +750,7 @@ function startFeed() {
     if (quitting) return;
     Object.assign(sync, { feedDead: true, message: `코드 ${code} ${lastErr.trim().split('\n').slice(-1)[0] || ''}`.trim() });
     pushProblems();
+    logLine('error', '위젯', '게임 읽기(feed.py)가 끝나 5초 뒤 다시 시작', `종료 코드 ${code}\n${lastErr.trim().split('\n').slice(-12).join('\n')}`);
     setTimeout(startFeed, 5000);
   });
 }
@@ -854,6 +934,7 @@ function menuItems() {
       { id: 'reset-pos', icon: 'locate', label: '위치 초기화', tip: '위치 초기화 · 옮기려면 ☰를 끕니다' },
       ...(autostart ? [autostart.button()] : []),     // 부팅 시 자동 실행 (autostart.js)
       { id: 'agent', icon: 'agent', label: 'AI 에이전트 연결' },
+      { id: 'applog', icon: 'log', label: '앱 로그 보기' },
       ...(toast ? toast.barButtons() : []),            // 알림 등급 · 시험 알림
       { id: 'recipes', icon: 'recipe', label: '레시피 다시 읽기', tip: '레시피 다시 읽기 · 보통 30분마다 읽습니다' },
     ],
@@ -888,6 +969,7 @@ function menuAct(id, opt) {
     case 'opacity': setOpacity(Number(opt)); return true;
     case 'notice': consent.ask({ dir: __dirname, iconDir: ASSETS, title: NOTICE_TITLE, mode: 'view', zoom: baseZoom, avoid: overlayRects, near: gameRectDip }); return false;
     case 'agent': agentCard(); return false;
+    case 'applog': logCard(); return false;
     case 'quit': app.quit(); return false;
     default: return false;
   }
@@ -1116,6 +1198,7 @@ if (!app.requestSingleInstanceLock()) {
     if (cfgOlder) saveCfg({});
     uui = makeUpdateUi();
     if (process.env.MOBINGI_UPDATE_SELFTEST) { await uui.selfTest(process.env.MOBINGI_UPDATE_SELFTEST); return; }
+    logLine('info', '위젯', `시작 · ${VERSION}`);
     const noticeV = consent.noticeVersion(__dirname);
     // (a test run over a stand-in game - FAKE_GAME, own settings folder - never puts the notice on the screen)
     if (!SHOT && !DEMO && !FAKE_GAME && (cfg.notice || 0) < noticeV) {
@@ -1154,6 +1237,7 @@ if (!app.requestSingleInstanceLock()) {
       title: '주간 납품 알림', source: '위젯',
       settings: () => cfg.toast, save: (p) => saveCfg({ toast: { ...cfg.toast, ...p } }),
       gameRect: gameRectDip, gameVisible, zoom: () => baseZoom, always: !!SHOT,
+      onLog: (id) => logCard(id),            // a 🪶 toast clicked: 앱 로그 at its entry
     });
     // 게임 내 지시 (order-ui.js): a consent asked the first time each kind is used; its cards read at the update window's size
     orderUi = orderLib.create({
@@ -1229,6 +1313,7 @@ if (!app.requestSingleInstanceLock()) {
   });
   app.on('before-quit', () => {
     quitting = true;
+    if (applog) applog.close();          // the repeat counts still in memory
     if (dock) dock.unpublish();
     if (feed) {
       try { feed.stdin.end(); } catch { /* already gone */ }

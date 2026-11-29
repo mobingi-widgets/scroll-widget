@@ -1,5 +1,5 @@
 // the widget's main.js with nogame.js (user 2026-11-28) - hidden for want of a game:
-// the feed told to pause (and to resume when shown), no "게임 연결 끊김" / "갱신 멈춤" problems meanwhile (the feed
+// the feed told to pause (and to resume when shown), no "게임과의 연결이 끊겼습니다" / "갱신 멈춤" problems meanwhile (the feed
 // waits on purpose), 지금 새로고침 answers at once, the tray tooltip says why, the tray click / ☰ 표시 / 창 reveal;
 // the update restart stays quiet while hidden. main.js pieces with stand-ins.
 'use strict';
@@ -32,7 +32,7 @@ const standIns = {
   nogameLib: require(path.join(dir, 'src', 'shared', 'nogame.js')), SHOT: false, DEMO: false, process,
   setTimeout, clearTimeout, uui: null, lock: null, toast: null, autostart: null,
 };
-const { api } = load(path.join(dir, 'src', 'main.js'), ['APP_AFTER_MS', 'STALE_SEC', 'ago', 'problems', 'updateTray', 'checkMode', 'autoHidden', 'hiddenNow', 'makeNoGame',
+const { api } = load(path.join(dir, 'src', 'main.js'), ['APP_AFTER_MS', 'STALE_SEC', 'OFFLINE_GRACE_SEC', 'CONNECTOR_GRACE_SEC', 'ago', 'problems', 'updateTray', 'checkMode', 'autoHidden', 'hiddenNow', 'makeNoGame',
   'manualRefresh', 'refreshNow', 'setShow', 'trayClick', 'menuAct'], standIns);
 ng.inner = api.makeNoGame(false);
 const look = (found, ms) => { game.found = found; const end = clock.t + ms; for (; clock.t <= end; clock.t += 500) api.checkMode(); clock.t = end; };
@@ -46,7 +46,7 @@ try {
   look(false, 4000);
   check('game gone 3 s+ (숨김): hidden, the feed told to pause', api.autoHidden() && !visible && fed.join() === 'pause', fed.join());
   clock.t += 10 * 60000;
-  check('...no "게임 연결 끊김" / "갱신 멈춤" while hidden for want of a game', api.problems().length === 0, JSON.stringify(api.problems()));
+  check('...no "게임과의 연결이 끊겼습니다" / "갱신 멈춤" while hidden for want of a game', api.problems().length === 0, JSON.stringify(api.problems()));
   tray.length = 0;
   api.updateTray();
   check('...the tray: grey, "숨김 (게임 없음)"', tray[0].hidden === true && tray[0].why === '게임 없음' && !tray[0].problem, JSON.stringify(tray[0]));
@@ -56,7 +56,7 @@ try {
   // the tray click: a plain window, the feed reads again
   api.trayClick();
   check('tray click: a plain window, the feed told to resume, cfg.show untouched', !api.autoHidden() && visible && fed.join() === 'pause,resume' && modes.includes('app') && cfg.show === 'always', fed.join());
-  check('...problems as before again (shown: offline is worth saying)', api.problems().some((p) => p.startsWith('게임 연결 끊김')));
+  check('...problems as before again (shown: offline is worth saying)', api.problems().some((p) => p === '게임과의 연결이 끊겼습니다'));
   tray.length = 0;
   api.updateTray();
   check('...the tray: not hidden, no reason', tray[0].hidden === false && tray[0].why === '');
