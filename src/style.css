@@ -284,6 +284,9 @@ body:not(.left) #chips-skills { margin-right: 0; margin-left: -24px; }
 .glyph { display: inline-flex; align-items: center; justify-content: center; }
 .sring .glyph { position: absolute; inset: 4.5px; }
 .glyph img { width: 100%; height: 100%; object-fit: contain; filter: drop-shadow(0 0 1px rgba(0,0,0,.8)); }
+/* the shipped fan-made SVG: a mask in the glyph's colour (white), the same shadow as a PNG */
+.glyph .mask { width: 100%; height: 100%; background: var(--white); -webkit-mask: center / contain no-repeat; mask: center / contain no-repeat;
+  filter: drop-shadow(0 0 1px rgba(0,0,0,.8)); }
 .glyph.txt { font-size: 9px; color: var(--white); }
 .glyph.row { width: 14px; height: 14px; flex: none; opacity: .9; }
 .row.newtown { margin-top: 2px; padding-top: 1px; border-top: 1px solid var(--line); }   /* 품목: town by town - as tall as the skill gap (4 px) */

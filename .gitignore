@@ -9,7 +9,7 @@ __pycache__/
 *.log
 *.jsonl
 
-# cut from the game's screen - each user makes their own with icons/extract_glyphs.py
+# the user's own life-skill pictures (they win over the shipped fan-made assets/skill-icons/*.svg) - never in the repo
 icons/*.png
 
 # build output (scripts/build_dist.py)

@@ -254,9 +254,9 @@
 
 ## 스킬 아이콘
 
-게임 그림은 들어 있지 않습니다(없으면 스킬 첫 글자로 표시). 게임의 **생활 스킬** 화면을 캡처해
-`python icons/extract_glyphs.py <캡처.png> icons` 로 직접 만들 수 있습니다. 좌표는 게임 창 1300×1020 기준이라
-창 크기가 다르면 `extract_glyphs.py`의 `CELLS`를 맞춰 주세요.
+- 생활 스킬 아이콘은 마비노기 모바일 게임의 생활 스킬 아이콘을 본떠 만든 팬 창작입니다(`assets/skill-icons/*.svg`). 문제가 되면 바로 내립니다.
+- 직접 만든 그림을 쓰려면 데이터 폴더 옆 `icons\`(설치본은 프로그램 폴더의 `icons\`, 모빙기 애드온은 `%APPDATA%\mobingi-addon\addon-data\scroll-widget\icons\`)에 같은 이름의 PNG(`blacksmith.png` 등)를 두면 그것이 먼저입니다. 하나씩 바꿀 수 있습니다.
+- 그림이 없는 스킬은 첫 글자로 표시합니다.
 
 ## 데이터
 
@@ -356,7 +356,8 @@ python src/widget.py undo                # 마지막 손 보정 되돌리기
 | `src/` | 위젯 본체: `main.js`(창·배치·메뉴) · `renderer.js` `index.html` `style.css`(화면) · `tip.*`(툴팁) · `notice.html`(이용 안내) · `preload.js`, 게임 읽기(`feed.py` · `game.py`), 기록(`weekly_scrolls.py` · `ledger.py` · `paths.py`), 카탈로그(`catalog.json` · `catalog.py`), 에이전트 창구(`widget.py`) |
 | `src/shared/` | 망호 스캐너와 같은 파일(바이트까지 같음 — 고치면 둘 다): 업데이트(`updater.js` · `apply-update.ps1` · `update-*`), 이용 안내(`consent.js` · `notice.js` · `notice.css`), ☰ 메뉴(`ctxmenu.js` · `menu-*`), 알림 창(`toast-*`), ☰ 끌기 위치 옮기기(`dock.js` · `guide-*`), 마우스 판정(`hitpoll.js` · `hitrects.js`), 잠금(`lock*`), 트레이 상태, 게임 창이 없을 때(`nogame.js`), 부팅 시 자동 실행(`autostart.js`) |
 | `assets/` | 트레이 아이콘 |
-| `icons/` | 생활 스킬 그림(사용자가 만듦, 배포본에 없음)과 그 도구 `extract_glyphs.py` — 업데이트해도 그대로 |
+| `icons/` | 사용자가 둔 생활 스킬 그림(PNG, 배포본에 없음 — 있으면 배포본 그림보다 먼저) — 업데이트해도 그대로 |
+| `assets/skill-icons/` | 생활 스킬 그림(팬 창작 SVG, fill=currentColor) — 배포본에 들어감 |
 | `test/` | 시험: `npm test` — 단위 시험(node · python)과 화면 밖 페이지 시험(Electron, 화면에 창을 띄우지 않음; 실제 프로그램의 모든 창도 화면 밖에서 열어 봄). 배포본에 들어가지 않음.
   업데이트 시험: `npm run test:update -- --from <옛 판 full.zip> [--rollback-from <옛 판 full.zip>]` — 옛 판이 자기 업데이터로 이 트리를 설치하고 다시 시작하는지(되돌리기 포함), 임시 폴더에서 모든 것을 격리해서(설정·창·네트워크) |
 | `scripts/build_dist.py` | 배포본 만들기: `python scripts/build_dist.py`, 릴리스 파일은 `--release`(먼저 `npm test`, 실패하면 만들지 않음). 배포본에 들어가지 않음 |

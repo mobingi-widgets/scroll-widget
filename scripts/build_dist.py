@@ -55,7 +55,7 @@ import paths  # noqa: E402
 NAME = "주간 납품 위젯"
 APP_ID = "scroll-widget"
 SIBLING = "mangho-scanner"           # the other overlay: src/shared/ must match it
-INCLUDE_EXT = {".js", ".html", ".css", ".py", ".json", ".md", ".bat", ".png", ".ps1"}
+INCLUDE_EXT = {".js", ".html", ".css", ".py", ".json", ".md", ".bat", ".png", ".ps1", ".svg"}   # (.svg: assets/skill-icons - fan-made)
 SKIP_DIRS = {"node_modules", "data", "__pycache__", ".git", "test", "scripts",
              "runtime"}   # tests and dev tools never ship (runtime/: python_runtime adds it, a local copy never)
 SKIP_FILES = {"package-lock.json",

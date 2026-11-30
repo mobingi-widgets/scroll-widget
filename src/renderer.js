@@ -92,13 +92,41 @@ function skillTip(s) {
 // shipped. A skill without one falls back to its first letter.
 
 let iconBase = '../icons/';          // (an 'icons' message: run as a 모빙기 애드온 add-on, its data's icons/)
+// Which picture a skill gets (user 2026-12-01): the user's own PNG (icons/<icon>.png - one per skill overrides) ->
+// the fan-made SVG this program ships (assets/skill-icons/<icon>.svg, drawn after the game's - not the game's own
+// art) -> the first letter. The SVG is drawn as a mask in the glyph's colour (an <img> of a currentColor SVG is black).
+// What was found is kept per icon (the base changes it all: found.clear()).
+const SKILL_SVG = '../assets/skill-icons/';
+const found = new Map();             // icon -> 'png' | 'svg' | 'none' (a lookup in progress: a Promise)
+function look(key) {
+  if (found.has(key)) return found.get(key);
+  const tryLoad = (src) => new Promise((ok) => { const i = new Image(); i.onload = () => ok(true); i.onerror = () => ok(false); i.src = src; });
+  const p = (async () => (await tryLoad(`${iconBase}${key}.png`) ? 'png' : await tryLoad(`${SKILL_SVG}${key}.svg`) ? 'svg' : 'none'))()
+    .then((v) => { found.set(key, v); return v; });
+  found.set(key, p);
+  return p;
+}
 function glyph(name, cls) {
   const g = span('glyph ' + (cls || ''));
-  const img = el('img');
-  img.alt = '';
-  img.onerror = () => { g.replaceChildren(document.createTextNode(skillAbbr(name).slice(0, 1))); g.classList.add('txt'); };
-  img.src = `${iconBase}${skillIcon(name) || 'none'}.png`;     // the user's glyphs: icons/ at the program root (an add-on: its data's)
-  g.appendChild(img);
+  const key = skillIcon(name) || 'none';
+  const put = (how) => {
+    if (how === 'png') {
+      const img = el('img');
+      img.alt = '';
+      img.src = `${iconBase}${key}.png`;
+      g.replaceChildren(img);
+    } else if (how === 'svg') {
+      const m = span('mask');
+      m.style.webkitMaskImage = `url("${SKILL_SVG}${key}.svg")`;
+      m.style.maskImage = `url("${SKILL_SVG}${key}.svg")`;
+      g.replaceChildren(m);
+    } else {
+      g.replaceChildren(document.createTextNode(skillAbbr(name).slice(0, 1)));
+      g.classList.add('txt');
+    }
+  };
+  const f = look(key);
+  if (typeof f === 'string') put(f); else f.then(put);
   return g;
 }
 
@@ -1399,7 +1427,7 @@ window.widget.onFeed((d) => {
     const t = recentClick.get(d.item);
     if (!t || Date.now() - t > 180000) { asks.add(d.item); drawAsks(); }
   } else if (d.type === 'icons') {
-    if (d.base && d.base !== iconBase) { iconBase = d.base; if (snap) draw(); }
+    if (d.base && d.base !== iconBase) { iconBase = d.base; found.clear(); if (snap) draw(); }
   } else if (d.type === 'window') {
     document.body.classList.toggle('expanded', !!d.expanded);
     modeDots();
