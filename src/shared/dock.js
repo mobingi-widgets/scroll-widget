@@ -28,6 +28,12 @@
 // ends when the button is up, wherever the pointer is, and Esc cancels it: the overlay back where it was, the width /
 // height as they were. Without a word from the tracker (none, or it stopped answering) a move ends on its own after
 // STILL_MS without the pointer moving (dropped where it is). A press again on the overlay ends it too (the page's own).
+// The catcher (user 2026-12-01 - measured: Windows gives a normal program no key state while the game, run as
+// administrator, is in front, so the keys above say nothing there): while anything is dragged, a nearly see-through
+// window (dragcatcher-preload.js) covers the display, just under the overlay - wherever the pointer is let go, the
+// release lands on it and ends the drag; a press on it drops too; it takes the focus for the drag only, so Esc
+// cancels. It is destroyed when the drag ends or is cancelled (never left up: a see-through window that takes the
+// mouse would eat the game's clicks - the 1.5.0 menu wall), and after CATCHER_MAX_MS at the latest.
 //
 // The position (user 2026-12-01): the overlay is docked on ONE edge of the game window - dock 'top' | 'bottom' |
 // 'left' | 'right', m = its margin from that edge (DIP) - or on none (dock null, "자유": a first place, an old
@@ -43,13 +49,16 @@
 // turns it into the same rectangle once.
 'use strict';
 
-const { BrowserWindow, app } = require('electron');
+const electron = require('electron');
+
+const { BrowserWindow, app } = electron;
 const fs = require('fs');
 const path = require('path');
 
 const SNAP = 20;          // DIP: this close to a snap line -> on it
 const GAP = 8;            // DIP: a snapped edge keeps this gap
 const GRID = 4;           // DIP: free placement grid
+const CATCHER_MAX_MS = 60000;   // a catcher left up this long (it never should be): the drag ends, the catcher goes
 const STILL_MS = 10000;   // no word of the button and no movement this long: the drag is dropped where it is
 const KEYS_FRESH_MS = 1500;   // a key report older than this is no word (the tracker reports twice a second anyway)
 
@@ -280,6 +289,8 @@ function create(opts) {
       win.moveTop();                          // the overlay stays above its guide
     }
     opts.onState({ on: true, blocked: false, label: '' });
+    openCatcher(c, () => end(), () => cancel());
+    win.moveTop();                            // the overlay above its catcher
     timer = setInterval(step, 16);
     step();
   }
@@ -291,6 +302,7 @@ function create(opts) {
     clearInterval(timer);
     timer = null;
     if (opts.keys) opts.keys.stop();
+    closeCatcher();
     const size = { width: drag.w, height: drag.h };
     const docked = drag.dock;
     drag = null;
@@ -317,10 +329,61 @@ function create(opts) {
     const from = drag.from;
     drag = null;
     if (opts.keys) opts.keys.stop();
+    closeCatcher();
     if (guide && !guide.isDestroyed()) guide.setOpacity(0);
     if (win && !win.isDestroyed()) win.setBounds(from);
     opts.onState({ on: false, blocked: false, label: '' });
     if (opts.onCancel) opts.onCancel();
+  }
+
+  // ------------------------------------------------------------- the catcher (see the head of this file)
+  let catcher = null;
+  let catcherT = null;
+  let onCatch = null;                         // { up(), esc() } of the drag it is for
+  const ipc = electron.ipcMain;
+  if (ipc) {
+    ipc.on('dock-catcher', (e, kind) => {
+      if (!catcher || catcher.isDestroyed() || e.sender !== catcher.webContents || !onCatch) return;   // (another program's - in mobingi-addon)
+      const h = onCatch;
+      if (kind === 'esc') h.esc(); else h.up();          // let go / a press: dropped there
+    });
+  }
+  function openCatcher(at, up, esc) {
+    closeCatcher();
+    const scr = electron.screen;
+    if (!ipc || !scr) return;                 // (no Electron screen / ipc: the tests' stand-ins)
+    let area;
+    try { area = scr.getDisplayNearestPoint(at).bounds; } catch { return; }
+    try {
+      catcher = new BrowserWindow({
+        x: area.x, y: area.y, width: area.width, height: area.height, show: false, frame: false, transparent: true,
+        backgroundColor: '#00000000', hasShadow: false, resizable: false, movable: false, minimizable: false, maximizable: false,
+        skipTaskbar: true, alwaysOnTop: true, title: 'drag catcher',
+        webPreferences: { preload: path.join(__dirname, 'dragcatcher-preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: true },
+      });
+    } catch { catcher = null; return; }
+    onCatch = { up, esc };
+    catcher.setAlwaysOnTop(true, 'screen-saver');
+    // 1 % black: Windows sends the clicks of a fully see-through pixel through - this one takes them
+    catcher.loadURL('data:text/html,<!doctype html><html><body style="margin:0;height:100vh;background:rgba(0,0,0,0.01);cursor:grabbing"></body></html>');
+    catcher.once('ready-to-show', () => {
+      if (!catcher || catcher.isDestroyed()) return;
+      catcher.show();                         // focused: Esc reaches it (given back when it goes)
+      if (win && !win.isDestroyed()) win.moveTop();
+    });
+    clearTimeout(catcherT);
+    catcherT = setTimeout(() => { if (onCatch) onCatch.up(); closeCatcher(); }, CATCHER_MAX_MS);
+  }
+  function closeCatcher() {
+    clearTimeout(catcherT);
+    catcherT = null;
+    onCatch = null;
+    const c = catcher;
+    catcher = null;
+    if (c && !c.isDestroyed()) {
+      try { c.setIgnoreMouseEvents(true); } catch { /* going anyway */ }
+      try { c.destroy(); } catch { /* gone */ }
+    }
   }
 
   function createGuide() {
@@ -358,6 +421,7 @@ function create(opts) {
     const from = Number.isFinite(base) ? base : Math.round(b.width / zoom);
     wdrag = { side, zoom, min, max, onWidth, anchor, room, from, x0: opts.cursor().x, last: from };
     if (opts.keys) opts.keys.start();
+    openCatcher(opts.cursor(), () => widthEnd(), () => widthCancel());
     clearInterval(wtimer);
     wtimer = setInterval(() => widthStep(false), 16);
   }
@@ -367,13 +431,7 @@ function create(opts) {
     if (!done) {
       const say = keysSay(d);
       if (say === 'up') { widthEnd(); return; }
-      if (say === 'esc') {                          // back to the width it had (saved as it was)
-        clearInterval(wtimer);
-        wdrag = null;
-        if (opts.keys) opts.keys.stop();
-        d.onWidth(d.from, true);
-        return;
-      }
+      if (say === 'esc') { widthCancel(); return; }
     }
     const moved = (d.side === 'left' ? d.x0 - opts.cursor().x : opts.cursor().x - d.x0) / d.zoom;   // CSS px, + = wider
     const steps = Math.round(moved / GRID);
@@ -390,6 +448,16 @@ function create(opts) {
     widthStep(true);
     wdrag = null;
     if (opts.keys) opts.keys.stop();
+    closeCatcher();
+  }
+  function widthCancel() {                    // Esc: back to the width it had (saved as it was)
+    if (!wdrag) return;
+    const d = wdrag;
+    clearInterval(wtimer);
+    wdrag = null;
+    if (opts.keys) opts.keys.stop();
+    closeCatcher();
+    d.onWidth(d.from, true);
   }
 
   // ------------------------------------------------------------ height bar
@@ -403,6 +471,7 @@ function create(opts) {
     const top = Math.max(min, max);
     hdrag = { up, zoom, base, min, top, onHeight, y0: opts.cursor().y, moved: false, last: base };
     if (opts.keys) opts.keys.start();
+    openCatcher(opts.cursor(), () => heightEnd(), () => heightCancel());
     clearInterval(htimer);
     htimer = setInterval(() => heightStep(false), 16);
   }
@@ -412,13 +481,7 @@ function create(opts) {
     if (!done) {
       const say = keysSay(d);
       if (say === 'up') { heightEnd(); return; }
-      if (say === 'esc') {                          // back to the height it had: as a click (not moved - nothing saved)
-        clearInterval(htimer);
-        hdrag = null;
-        if (opts.keys) opts.keys.stop();
-        d.onHeight(d.base, true, false);
-        return;
-      }
+      if (say === 'esc') { heightCancel(); return; }
     }
     const dy = opts.cursor().y - d.y0;
     if (Math.abs(dy) >= 2) d.moved = true;
@@ -431,9 +494,19 @@ function create(opts) {
     heightStep(true);
     hdrag = null;
     if (opts.keys) opts.keys.stop();
+    closeCatcher();
+  }
+  function heightCancel() {                   // Esc: back to the height it had - as a click (not moved, nothing saved)
+    if (!hdrag) return;
+    const d = hdrag;
+    clearInterval(htimer);
+    hdrag = null;
+    if (opts.keys) opts.keys.stop();
+    closeCatcher();
+    d.onHeight(d.base, true, false);
   }
 
-  return { start, end, cancel, active: () => !!drag, guideWindow: () => guide,
+  return { start, end, cancel, active: () => !!drag, guideWindow: () => guide, catcherWindow: () => catcher,
     widthStart, widthEnd, widthActive: () => !!wdrag, heightStart, heightEnd, heightActive: () => !!hdrag };
 }
 
