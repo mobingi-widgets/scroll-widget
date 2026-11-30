@@ -15,6 +15,15 @@
   .line.v { top: 0; bottom: 0; width: 0; border-left-width: 1px; }
   .line.h { left: 0; right: 0; height: 0; border-top-width: 1px; }
   .line.on { border-color: #ffd34a; border-style: solid; box-shadow: 0 0 6px rgba(255,211,74,.8); }
+  /* the margin from the docked edge, and the middle line it flips to the opposite edge at (2026-12-01) */
+  .ruler { position: absolute; border: 0 solid #ffd34a; }
+  .ruler.v { width: 0; border-left-width: 2px; }
+  .ruler.h { height: 0; border-top-width: 2px; }
+  .rtext { position: absolute; color: #ffd34a; font-size: 11px; white-space: nowrap; text-shadow: 0 0 3px #000, 0 0 3px #000; }
+  .mid { position: absolute; border: 0 dashed rgba(124,196,255,.55); }
+  .mid.v { top: 0; bottom: 0; width: 0; border-left-width: 1px; }
+  .mid.h { left: 0; right: 0; height: 0; border-top-width: 1px; }
+  .mid.hot { border-color: #7cc4ff; box-shadow: 0 0 6px #7cc4ff; }
   .zone { position: absolute; background: rgba(255,80,70,.12); border: 1px dashed rgba(255,107,94,.6); border-radius: 4px; }
   .zone.other { background: rgba(124,196,255,.10); border-color: rgba(124,196,255,.55); }
   .zone.hit { background: rgba(255,80,70,.38); border: 2px solid #ff6b5e; }

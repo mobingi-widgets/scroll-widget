@@ -4,9 +4,10 @@
 //
 // While dragging, the overlay follows the pointer and a click-through guide window over
 // the game (guide.html) shows:
-//   - snap lines 8 DIP inside the left, right, top and bottom edges; within 20 DIP the
-//     overlay snaps to one (a corner = two at once), elsewhere it moves on a 4-DIP grid,
-//   - a live label: "오른쪽 · 여백 88px · 세로 37% · 아래로 펼침".
+//   - edge lines 8 DIP inside the left, right, top and bottom edges - the one it is docked on lit; it moves on a
+//     4-DIP grid (see "The position" below for docking),
+//   - the margin (a ruler) and the middle line it would flip at,
+//   - a live label: "위에 붙음 · 여백 24px · 가로 63% (가운데)".
 // It goes exactly where it is dropped - over another overlay too (user 2026-11-30: some keep them overlapped on
 // purpose, or play in a small game window). The programs know nothing of each other: no shared registry, no
 // pushing aside, no stopping short of a neighbour - what overlays share belongs to mobingi-addon only. No game-UI
@@ -20,6 +21,19 @@
 // to: the snapped edge; else the nearer one by the area's middle - in the middle third, or for an
 // area taller than half the game window, it keeps its side (no jump for a small move).
 // Nothing here takes keyboard focus (the guide is never focusable).
+//
+// The position (user 2026-12-01): the overlay is docked on ONE edge of the game window - dock 'top' | 'bottom' |
+// 'left' | 'right', m = its margin from that edge (DIP) - or on none (dock null, "자유": a first place, an old
+// setting). Each axis is kept by what it hangs on, so it shrinks toward that (잠금 때 작게 / 매우 작게):
+//   - across: docked left / right -> that edge + m; else its middle at cx (a fraction of the game window's width)
+//   - up-down: docked top / bottom -> that edge + m; else valign + fy | fyb as before
+// Dragging: free, it docks on an edge line it comes within SNAP of (a corner: the nearer one). Docked, dragging
+// away from the edge sets the margin and along it moves it; its middle past the game window's middle line = docked
+// on the opposite edge (the margin measured from there); pushed SNAP past the end of its edge = docked on the edge
+// beside it (margin GAP). No way back to free - none is needed: across, top / bottom shrink to the middle as free does.
+// The guide shows the margin (a ruler) and the middle line it would cross. A setting without dock (dock
+// undefined - an old one, or a program that has not moved to it) is placed as before by align + dx: migrate()
+// turns it into the same rectangle once.
 'use strict';
 
 const { BrowserWindow, app } = require('electron');
@@ -37,16 +51,47 @@ const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 // { x, y, w, h } (DIP) + css (its height in CSS px) + room (CSS px from the anchored edge to the
 // far one, less 4). Until 1.6.1 / 1.4.5 the window was only as tall as its content, from fy down;
 // those settings give the same picture here (valign 'top').
+// With a.dock set (the position, 2026-12-01) x and the anchored edge come from dock + m, or cx / fy | fyb.
 function areaRect(g, a, zoom) {
   const w = Math.round(a.width * zoom);
-  const x = a.align === 'left' ? Math.round(g.x + a.dx) : Math.round(g.x + g.width - w - a.dx);
-  const up = a.valign === 'bottom';
-  const edge = Math.round(g.y + clamp(up ? a.fyb ?? 1 : a.fy ?? 0, 0, 1) * g.height);
+  const docked = a.dock !== undefined;
+  const m = Number.isFinite(a.m) ? a.m : GAP;
+  let x;
+  if (!docked) x = a.align === 'left' ? Math.round(g.x + a.dx) : Math.round(g.x + g.width - w - a.dx);
+  else if (a.dock === 'left') x = Math.round(g.x + m);
+  else if (a.dock === 'right') x = Math.round(g.x + g.width - w - m);
+  else x = Math.round(clamp(g.x + (Number.isFinite(a.cx) ? a.cx : 0.5) * g.width - w / 2, g.x, g.x + g.width - w));
+  const up = docked && (a.dock === 'top' || a.dock === 'bottom') ? a.dock === 'bottom' : a.valign === 'bottom';
+  let edge;
+  if (docked && a.dock === 'top') edge = Math.round(g.y + m);
+  else if (docked && a.dock === 'bottom') edge = Math.round(g.y + g.height - m);
+  else edge = Math.round(g.y + clamp(up ? a.fyb ?? 1 : a.fy ?? 0, 0, 1) * g.height);
   const room = Math.max(40, Math.floor((up ? edge - g.y : g.y + g.height - edge) / zoom) - 4);
   const css = a.maxH ? Math.min(a.maxH, room) : room;
   const h = Math.min(Math.round(css * zoom), Math.round(g.height));
   const y = Math.round(clamp(up ? edge - h : edge, g.y, g.y + g.height - h));
   return { x, y, w, h, css, room };
+}
+
+// -> what the overlay hangs on across: 'left' | 'right' (docked there) | 'center' (top / bottom / free). An old
+// setting (no dock): its align side, as it was placed.
+function hpos(a) {
+  if (a.dock === undefined) return a.align === 'left' ? 'left' : 'right';
+  return a.dock === 'left' || a.dock === 'right' ? a.dock : 'center';
+}
+
+// An old setting (align + dx + valign + fy | fyb) -> the position fields giving the same rectangle on the game
+// window g at this zoom (the user's own - not a shrunk one): on the old snap line (dx GAP) -> docked on that side;
+// else free, its middle where it is; free across and at the top / bottom snap line -> docked there.
+function migrate(a, g, zoom) {
+  const old = { ...a, dock: undefined };
+  const r = areaRect(g, old, zoom);
+  const out = { align: a.align === 'left' ? 'left' : 'right', valign: a.valign === 'bottom' ? 'bottom' : 'top', fy: a.fy, fyb: a.fyb,
+    cx: (r.x + r.w / 2 - g.x) / g.width };
+  if (Number.isFinite(a.dx) && a.dx <= GAP + 0.5) return { ...out, dock: out.align, m: a.dx };
+  if (out.valign === 'top' && Math.abs(r.y - (g.y + GAP)) < 1) return { ...out, dock: 'top', m: GAP };
+  if (out.valign === 'bottom' && Math.abs(r.y + r.h - (g.y + g.height - GAP)) < 1) return { ...out, dock: 'bottom', m: GAP };
+  return { ...out, dock: null, m: null };
 }
 
 function create(opts) {
@@ -63,25 +108,65 @@ function create(opts) {
   let guideReady = false;
   let lastSent = '';
 
-  function inside(r, g) {
-    return { x: clamp(r.x, g.x, g.x + g.width - r.w), y: clamp(r.y, g.y, g.y + g.height - Math.min(r.h, g.height)) };
-  }
   // ------------------------------------------------------------- the drag
-  function describe(r, g, snaps) {
-    const align = snaps.left ? 'left' : snaps.right ? 'right' : (r.x + r.w / 2 < g.x + g.width / 2 ? 'left' : 'right');
+  // r (DIP rect) docked on d (or null) -> the setting: dock + m, cx, and the old fields kept meaningful too (align =
+  // the side menus and tooltips open from, dx, fy / fyb, valign)
+  function describe(r, g, d) {
+    const cx = clamp((r.x + r.w / 2 - g.x) / g.width, 0, 1);
+    const align = d === 'left' || d === 'right' ? d : (cx < 0.5 ? 'left' : 'right');
     const dx = align === 'left' ? r.x - g.x : g.x + g.width - (r.x + r.w);
     const fy = clamp((r.y - g.y) / g.height, 0, 1);
     const fyb = clamp((r.y + r.h - g.y) / g.height, 0, 1);
     const now = (opts.valign && opts.valign()) === 'bottom' ? 'bottom' : 'top';
     let valign = now;
-    if (snaps.top) valign = 'top';
-    else if (snaps.bottom) valign = 'bottom';
+    if (d === 'top' || d === 'bottom') valign = d;
     else if (r.h <= g.height / 2) {
       const mid = (r.y + r.h / 2 - g.y) / g.height;
       if (mid < 1 / 3) valign = 'top';
       else if (mid > 2 / 3) valign = 'bottom';
     }
-    return { align, dx: Math.round(dx), fy, valign, fyb };
+    const m = d === 'left' ? r.x - g.x : d === 'right' ? g.x + g.width - (r.x + r.w)
+      : d === 'top' ? r.y - g.y : d === 'bottom' ? g.y + g.height - (r.y + r.h) : null;
+    return { dock: d || null, m: m === null ? null : Math.round(m), cx, align, dx: Math.round(dx), fy, valign, fyb };
+  }
+
+  // the pointer's spot (x, y = the window's top-left it asks for) and the edge docked on so far -> where it goes
+  // and on what (the position, 2026-12-01 - see the head of this file)
+  const MAGNET = 6;           // DIP: a margin up to GAP + this is GAP (the edge line)
+  function settle(x, y, w, h, g, d) {
+    const x1 = g.x + g.width - w;
+    const y1 = g.y + g.height - Math.min(h, g.height);
+    const was = d;
+    if (!d) {
+      // free: the nearest edge line it comes within SNAP of (or past)
+      const room = [['left', x - (g.x + GAP)], ['right', g.x + g.width - GAP - (x + w)], ['top', y - (g.y + GAP)], ['bottom', g.y + g.height - GAP - (y + h)]];
+      const near = room.filter(([, v]) => v <= SNAP).sort((p, q) => p[1] - q[1])[0];
+      if (near) d = near[0];
+    } else if (d === 'top' || d === 'bottom') {
+      if (x < g.x - SNAP) d = 'left';                    // pushed past the end of its edge: the edge beside it
+      else if (x > x1 + SNAP) d = 'right';
+    } else if (y < g.y - SNAP) d = 'top';
+    else if (y > y1 + SNAP) d = 'bottom';
+    const grid = (v, o) => o + Math.round((v - o) / GRID) * GRID;
+    x = clamp(grid(x, g.x), g.x, x1);
+    y = clamp(grid(y, g.y), g.y, y1);
+    // never inside the edge line; near it = on it; just docked (from free, or pushed onto the edge beside) = on it
+    const sideways = d !== was && !!d && (!was || ((was === 'top' || was === 'bottom') !== (d === 'top' || d === 'bottom')));
+    const margin = (v) => (sideways || v <= GAP + MAGNET ? GAP : v);
+    if (d === 'top' || d === 'bottom') {
+      // its middle past the game window's middle: the opposite edge (not for one about as tall as the game window -
+      // it has no room to move, its middle is always past)
+      if (h < g.height - 2 * GAP && y + h / 2 > g.y + g.height / 2 !== (d === 'bottom')) d = d === 'top' ? 'bottom' : 'top';
+      if (d === 'top') y = g.y + margin(y - g.y);
+      else y = g.y + g.height - h - margin(g.y + g.height - (y + h));
+      y = clamp(y, g.y, y1);
+    } else if (d === 'left' || d === 'right') {
+      if (w < g.width - 2 * GAP && x + w / 2 > g.x + g.width / 2 !== (d === 'right')) d = d === 'left' ? 'right' : 'left';
+      if (d === 'left') x = g.x + margin(x - g.x);
+      else x = g.x + g.width - w - margin(g.x + g.width - (x + w));
+      x = clamp(x, g.x, x1);
+    }
+    return { x, y, d: d || null, snapped: sideways };
   }
 
   // Moved with setBounds at the size taken when the drag began: setPosition over and over
@@ -99,29 +184,43 @@ function create(opts) {
     if (!g) { moveTo(x, y); return; }
     const w = drag.w;
     const h = drag.h;
-    const snaps = { left: false, right: false, top: false, bottom: false };
-    if (Math.abs(x - (g.x + GAP)) <= SNAP) { x = g.x + GAP; snaps.left = true; }
-    else if (Math.abs(x + w - (g.x + g.width - GAP)) <= SNAP) { x = g.x + g.width - GAP - w; snaps.right = true; }
-    else x = g.x + Math.round((x - g.x) / GRID) * GRID;
-    if (Math.abs(y - (g.y + GAP)) <= SNAP) { y = g.y + GAP; snaps.top = true; }
-    else if (Math.abs(y + h - (g.y + g.height - GAP)) <= SNAP) { y = g.y + g.height - GAP - h; snaps.bottom = true; }
-    else y = g.y + Math.round((y - g.y) / GRID) * GRID;
-    const pin = inside({ x, y, w, h }, g);
-    x = pin.x;
-    y = pin.y;
+    const s = settle(x, y, w, h, g, drag.dock);
+    drag.dock = s.d;
+    // just docked onto an edge line: the pointer holds the overlay where it landed (no jump back on the next move)
+    if (s.snapped) { drag.ox += x - s.x; drag.oy += y - s.y; }
+    ({ x, y } = s);
     moveTo(x, y);
     const r = { x, y, w, h };
-    const d = describe(r, g, snaps);
-    const side = d.align === 'left' ? '왼쪽' : '오른쪽';
+    const d = describe(r, g, s.d);
+    const pct = (v) => `${Math.round(v * 100)}%`;
     const up = d.valign === 'bottom';
-    const text = `${side} · 여백 ${d.dx}px · ${up ? `아래 끝 ${Math.round(d.fyb * 100)}%` : `세로 ${Math.round(d.fy * 100)}%`}` +
-      ` · ${up ? '위로' : '아래로'} 펼침${snaps.top ? ' · 위에 붙음' : snaps.bottom ? ' · 아래에 붙음' : ''}`;
+    const across = s.d === 'left' || s.d === 'right';
+    const parts = [{ top: '위에 붙음', bottom: '아래에 붙음', left: '왼쪽에 붙음', right: '오른쪽에 붙음' }[s.d] || '자유'];
+    if (s.d) parts.push(`여백 ${d.m}px`);
+    if (!across) parts.push(`가로 ${pct(d.cx)} (가운데)`);
+    if (s.d !== 'top' && s.d !== 'bottom') parts.push(up ? `아래 끝 ${pct(d.fyb)}` : `세로 ${pct(d.fy)}`, `${up ? '위로' : '아래로'} 펼침`);
+    const text = parts.join(' · ');
+    const bx = x - g.x;
+    const by = y - g.y;
+    // the margin (a ruler from the docked edge to the overlay, through its middle) and the middle line it flips at
+    let ruler = null;
+    let mid = null;
+    if (s.d) {
+      const t = `여백 ${d.m}px`;
+      if (s.d === 'top') ruler = { x1: bx + w / 2, y1: 0, x2: bx + w / 2, y2: by, text: t };
+      else if (s.d === 'bottom') ruler = { x1: bx + w / 2, y1: by + h, x2: bx + w / 2, y2: g.height, text: t };
+      else if (s.d === 'left') ruler = { x1: 0, y1: by + h / 2, x2: bx, y2: by + h / 2, text: t };
+      else ruler = { x1: bx + w, y1: by + h / 2, x2: g.width, y2: by + h / 2, text: t };
+      mid = across ? { v: true, at: g.width / 2, hot: Math.abs(bx + w / 2 - g.width / 2) < 24 }
+        : { v: false, at: g.height / 2, hot: Math.abs(by + h / 2 - g.height / 2) < 24 };
+    }
     const model = {
       w: g.width, h: g.height,
       zones: [],                              // (guide.js draws what is in it - nothing kept out any more)
-      lines: [{ v: true, at: GAP, on: snaps.left }, { v: true, at: g.width - GAP, on: snaps.right },
-        { v: false, at: GAP, on: snaps.top }, { v: false, at: g.height - GAP, on: snaps.bottom }],
-      box: { x: x - g.x, y: y - g.y, w, h, anchor: d.valign },     // anchor: the edge the content sticks to
+      lines: [{ v: true, at: GAP, on: s.d === 'left' }, { v: true, at: g.width - GAP, on: s.d === 'right' },
+        { v: false, at: GAP, on: s.d === 'top' }, { v: false, at: g.height - GAP, on: s.d === 'bottom' }],
+      box: { x: bx, y: by, w, h, anchor: d.valign },     // anchor: the edge the content sticks to
+      ruler, mid,
       label: { text, bad: false },
     };
     const key = JSON.stringify(model);
@@ -133,7 +232,9 @@ function create(opts) {
     if (drag || !win || win.isDestroyed()) return;
     const c = (testCursor || opts.cursor)();
     const b = win.getBounds();
-    drag = { ox: c.x - b.x, oy: c.y - b.y, w: b.width, h: b.height, cursor: testCursor || null };
+    const now = opts.dock ? opts.dock() : undefined;           // docked on now (undefined: an old setting - free here)
+    drag = { ox: c.x - b.x, oy: c.y - b.y, w: b.width, h: b.height, cursor: testCursor || null,
+      dock: now === 'top' || now === 'bottom' || now === 'left' || now === 'right' ? now : null };
     win.setIgnoreMouseEvents(false);
     const g = opts.appMode() ? null : opts.gameRect();
     if (g && guide && guideReady) {
@@ -156,6 +257,7 @@ function create(opts) {
     clearInterval(timer);
     timer = null;
     const size = { width: drag.w, height: drag.h };
+    const docked = drag.dock;
     drag = null;
     if (guide && !guide.isDestroyed()) guide.setOpacity(0);
     let result;
@@ -165,9 +267,7 @@ function create(opts) {
       result = { appPos: { x: b.x, y: b.y } };
     } else {
       const r = { x: b.x, y: b.y, w: b.width, h: b.height };      // where it was dropped, overlapping or not
-      const snaps = { left: Math.abs(r.x - (g.x + GAP)) < 1, right: Math.abs(r.x + r.w - (g.x + g.width - GAP)) < 1,
-        top: Math.abs(r.y - (g.y + GAP)) < 1, bottom: Math.abs(r.y + r.h - (g.y + g.height - GAP)) < 1 };
-      result = { ...describe(r, g, snaps), dropped: { x: b.x, y: b.y, w: b.width, h: b.height } };
+      result = { ...describe(r, g, docked), dropped: { x: b.x, y: b.y, w: b.width, h: b.height } };
     }
     opts.onState({ on: false, blocked: false, label: '' });
     opts.onDrop(result);
@@ -284,4 +384,4 @@ function clearOf(want, avoid, area) {
   return free.sort((p, q) => far(p) - far(q))[0];
 }
 
-module.exports = { create, areaRect, clearOf, GAP };
+module.exports = { create, areaRect, hpos, migrate, clearOf, GAP, SNAP };
