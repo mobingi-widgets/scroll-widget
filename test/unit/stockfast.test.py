@@ -86,6 +86,7 @@ feed.watch_game_window = lambda *a, **k: None
 feed.watch_files = lambda *a, **k: None
 feed.refresh_catalog = lambda: False
 feed.read_recipes = mark("recipes", {})
+feed.gather.gatherable = lambda call: {}         # the 채집 100 menu lines: never the real game (it reached it - 2026-12-01)
 feed.read_info = mark("info", lambda: {"Vitals": {"InventoryWeightCurrent": WEIGHT[0], "InventoryWeightMax": 1800}, "LivingSkills": []})
 feed.read_quests = mark("quests", {})
 feed.read_stock = mark("stock", ({}, {}, {}))

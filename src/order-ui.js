@@ -15,13 +15,13 @@
 // - Every order has its own card first (what it makes, uses, costs; 확인 / 취소) - then feed.py carries it out
 //   (orders.py). One at a time; 멈춤 from the row's menu or the ☰ line (stop_action, free).
 // The cards are dialog cards like the update window's (cardwin.js: the window = the card + room for its shadow,
-// over the game a third down, clear of the overlays, kept above them).
+// in the middle of the game window - none, or minimized: of the primary monitor (shared/place.js) - kept above the overlays).
 'use strict';
 
-const { BrowserWindow, ipcMain, screen } = require('electron');
+const { BrowserWindow, ipcMain } = require('electron');
 const path = require('path');
 const cardwin = require('./shared/cardwin');
-const { clearOf } = require('./shared/dock');
+const placeLib = require('./shared/place');
 
 // the kinds of orders and their consent editions - craft's is game.py's ORDER_EDITION (a test compares them)
 // (alter: 가공 from a material row; gather: 채집 - 개발담당 2's, its card text in order.js CONSENT_TEXT.gather)
@@ -146,8 +146,8 @@ function menuLines(s) {
 
 // --------------------------------------------------------------------------------------------- the module
 
-// o: { cfg(), saveCfg(patch), toFeed(obj), toPage(obj), notify(m) -> shown?, zoom(), near() -> game rect DIP | null,
-//      avoid() -> overlay rects, openMenu(build, act), title }
+// o: { cfg(), saveCfg(patch), toFeed(obj), toPage(obj), notify(m) -> shown?, zoom(), near() -> game rect DIP | null
+//      (not minimized - place.js), openMenu(build, act), title }
 function create(o) {
   let snap = null;                 // the last snapshot (rows, connector, the running order)
   let running = null;              // the running order's last event (also between snapshots)
@@ -171,13 +171,8 @@ function create(o) {
     if (!card || card.isDestroyed()) return;
     const z = o.zoom();
     if (Math.abs(card.webContents.getZoomFactor() - z) > 0.001) card.webContents.setZoomFactor(z);
-    const g = o.near() || screen.getPrimaryDisplay().workArea;
-    const a = screen.getDisplayMatching(g).workArea;
-    const w = Math.min(Math.round(W * z), a.width - 20);
-    const h = Math.min(Math.round(cardH * z), a.height - 20);
-    const want = { x: Math.round(Math.max(a.x + 10, Math.min(g.x + (g.width - w) / 2, a.x + a.width - w - 10))),
-      y: Math.round(Math.max(a.y + 10, Math.min(g.y + Math.max(10, (g.height - h) / 3), a.y + a.height - h - 10))), width: w, height: h };
-    card.setBounds(cardwin.toWindow(clearOf(want, o.avoid ? o.avoid() : [], a), z));
+    // the dialogs' rule (shared/place.js): the middle of the game window, else of the primary monitor
+    card.setBounds(cardwin.toWindow(placeLib.center(W * z, cardH * z, o.near), z));
   }
   function send() { if (card && !card.isDestroyed() && model) card.webContents.send('order-card', model); }
   function openCard(m) {

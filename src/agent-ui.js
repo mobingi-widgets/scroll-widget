@@ -6,14 +6,14 @@
 // Off/on was left out on purpose: widget.py never calls the game, and what cannot be undone or changes a lot asks
 // for --yes. If agents can ever make the game act through it, an on/off switch is to be looked at again.
 //
-// The card is the 베타 받기 card's frame (update-ui.js): over the game window a third down, clear of the overlays,
-// kept above them (keepTop, from main.js raise), its shadow passing the mouse (cardwin.js), sized to its whole
+// The card is the 베타 받기 card's frame (update-ui.js): in the middle of the game window (none, or
+// minimized: of the primary monitor - shared/place.js), kept above the overlays (keepTop, from main.js raise), its shadow passing the mouse (cardwin.js), sized to its whole
 // height (cardsize.js), at the overlay's text zoom. The copy is done here (Electron's clipboard), not in the page.
 'use strict';
 const path = require('path');
-const { BrowserWindow, ipcMain, screen, clipboard } = require('electron');
+const { BrowserWindow, ipcMain, clipboard } = require('electron');
 const cardwin = require('./shared/cardwin');
-const { clearOf } = require('./shared/dock');
+const placeLib = require('./shared/place');
 
 const W = 420;
 
@@ -24,8 +24,8 @@ function promptFor(root, python) {
   return `주간 납품 위젯 에이전트 창구에 연결해서 이걸로 뭘 할 수 있는지 알려줘. 먼저 실행: ${exe} "${path.join(root, 'src', 'widget.py')}" capabilities`;
 }
 
-// o: { root (the program folder), python?, title, zoom() (the overlay's text zoom), near() -> the game window (DIP) | null,
-//      avoid() -> DIP rects (the overlays), clipboard? (tests: a stand-in - never the user's own) }
+// o: { root (the program folder), python?, title, zoom() (the overlay's text zoom), near() -> the game window (DIP) | null
+//      (not minimized - place.js), clipboard? (tests: a stand-in - never the user's own) }
 function create(o) {
   const text = promptFor(o.root, o.python);
   const clip = o.clipboard || clipboard;
@@ -40,13 +40,7 @@ function create(o) {
     if (!alive()) return;
     const z = zoom();
     if (Math.abs(win.webContents.getZoomFactor() - z) > 0.001) win.webContents.setZoomFactor(z);
-    const g = (o.near && o.near()) || screen.getPrimaryDisplay().workArea;
-    const a = screen.getDisplayMatching(g).workArea;
-    const w = Math.min(Math.round(W * z), a.width - 20);
-    const ht = Math.min(Math.round(h * z), a.height - 20);
-    const want = { x: Math.round(Math.max(a.x + 10, Math.min(g.x + (g.width - w) / 2, a.x + a.width - w - 10))),
-      y: Math.round(Math.max(a.y + 10, Math.min(g.y + Math.max(10, (g.height - ht) / 3), a.y + a.height - ht - 10))), width: w, height: ht };
-    win.setBounds(cardwin.toWindow(clearOf(want, o.avoid ? o.avoid() : [], a), z));
+    win.setBounds(cardwin.toWindow(placeLib.center(W * z, h * z, o.near || null), z));
   }
   function open() {
     if (alive()) { win.moveTop(); return; }

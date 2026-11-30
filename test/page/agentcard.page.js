@@ -1,7 +1,7 @@
 // The "AI 에이전트 연결" card (src/agent-ui.js + agent.html), offscreen, a stand-in clipboard (never the user's own):
 // the three lines, the lead line, the text shown whole and selectable, 닫기 · 복사하기; 복사하기 copies exactly the
-// text shown and says 복사됨 a moment; the window is the card's whole height at the overlay's zoom, over the game
-// window a third down, clear of an overlay; open twice = one card; Esc and 닫기 close it.
+// text shown and says 복사됨 a moment; the window is the card's whole height at the overlay's zoom, in the exact middle
+// of the game window (shared/place.js), not moved aside for an overlay; open twice = one card; Esc and 닫기 close it.
 // Pictures (a made-up path): <MOBINGI_TEST_OUT>/agent/agent-card.png, agent-card-copied.png
 const { app, screen } = require('electron');
 const fs = require('fs');
@@ -57,7 +57,7 @@ app.whenReady().then(async () => {
     t.check("at the overlay's zoom (1.25)", near(wc.getZoomFactor(), 1.25, 0.001), String(wc.getZoomFactor()));
     t.check("the window is the card's whole height, no scroll", near(c.height, Math.round(d.h * 1.25), 3) && !d.scrolls, `${c.height} vs ${d.h * 1.25}`);
     t.check('...420 wide at that zoom', near(c.width, Math.round(420 * 1.25), 1), String(c.width));
-    t.check('over the game window: centred, a third down', near(c.x + c.width / 2, game.x + game.width / 2, 2) && near(c.y, game.y + Math.max(10, (game.height - c.height) / 3), 2),
+    t.check('the exact middle of the game window', near(c.x + c.width / 2, game.x + game.width / 2, 3) && near(c.y + c.height / 2, game.y + game.height / 2, 3),
       JSON.stringify({ c, game }));
     t.check('keepTop: up', ui.keepTop() === true);
     fs.writeFileSync(path.join(out, 'agent-card.png'), (await wc.capturePage()).toPNG());
@@ -75,11 +75,12 @@ app.whenReady().then(async () => {
     js(wc, "window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))");
     await wait(400);
     t.check('Esc closes it', ui.window() === null && ui.keepTop() === false);
-    // an overlay where the card would go: it opens clear of it
-    avoid = [{ x: game.x + game.width / 2 - 100, y: game.y + game.height / 3 - 20, width: 200, height: 120 }];
+    // an overlay where the card goes: not moved aside any more (the dialogs' rule, 2026-12-01)
+    avoid = [{ x: game.x + game.width / 2 - 100, y: game.y + game.height / 2 - 60, width: 200, height: 120 }];
     ui.open();
     const w2 = await opened();
-    t.check('next to an overlay where it would go: clear of it', !!w2 && !inter(cardwin.toCard(w2.getBounds(), 1.25), avoid[0]), JSON.stringify(w2 && cardwin.toCard(w2.getBounds(), 1.25)));
+    t.check('an overlay where it goes: still the game\'s middle (over it)', !!w2 && inter(cardwin.toCard(w2.getBounds(), 1.25), avoid[0])
+      && near(cardwin.toCard(w2.getBounds(), 1.25).x, c.x, 1) && near(cardwin.toCard(w2.getBounds(), 1.25).y, c.y, 1), JSON.stringify(w2 && cardwin.toCard(w2.getBounds(), 1.25)));
     if (w2) await js(w2.webContents, "document.getElementById('close').click()");
     await wait(400);
     t.check('닫기 closes it', ui.window() === null);

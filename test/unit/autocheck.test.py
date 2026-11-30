@@ -238,9 +238,11 @@ def stock(places=None):
 feed.read_info = info
 feed.read_stock = stock
 feed.read_recipes = lambda: RECIPES
+feed.gather.gatherable = lambda call: {}         # the 채집 100 menu lines: never the real game (it reached it - 2026-12-01)
 feed.read_quests = lambda: {}
 feed.read_wings = lambda: 100
 feed.read_works = lambda: {}
+feed.read_weight = lambda: None                  # (the bag's weight alone: never the real game either)
 feed.recent_runs = lambda *a, **k: ([], 0)
 ws.save(record(), "test")
 ws.crafted_add(WEEK, KEY, SWORD, 6, "test")

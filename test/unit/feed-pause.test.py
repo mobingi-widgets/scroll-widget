@@ -42,6 +42,7 @@ def mark(name, ret):
 
 
 feed.read_recipes = mark("recipes", {})
+feed.gather.gatherable = lambda call: {}         # the 채집 100 menu lines: never the real game (it reached it - 2026-12-01)
 feed.read_info = mark("info", {"LivingSkills": []})
 feed.read_quests = mark("quests", {})
 feed.read_stock = mark("stock", ({}, {}, {}))

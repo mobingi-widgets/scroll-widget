@@ -1,7 +1,8 @@
 // 1.9.2 / 1.6.2 without Electron - a fake electron records every
 // window's setBounds / moveTop / level. raise() of both apps (pulled out of main.js) with the update
-// window and the notice up; the real update-ui.js window: placed clear of the overlays, kept above them,
-// sized to the screen (not the game window), left where the user dragged it; consent.ask clear of them;
+// window and the notice up; the real update-ui.js window: in the middle of the game (shared/place.js - not moved aside
+// for the overlays), kept above them, sized to the screen (not the game window), left where the user dragged it; its
+// changed notice in the middle of the update window (P3); consent.ask in the middle of the primary monitor (no game);
 // dock.clearOf on its own.
 const Module = require('module');
 const fs = require('fs');
@@ -87,7 +88,7 @@ send('height', 230);
 let b = frame(upd.getBounds());
 const over = (p, q) => p.x < q.x + q.width && q.x < p.x + p.width && p.y < q.y + q.height && q.y < p.y + p.height;
 check('update window: zoom 1.4, 400 x 230 CSS -> 560 x 322', b.width === 560 && b.height === 322 && upd.zoom === 1.4, JSON.stringify(b));
-check('update window: clear of this overlay and the other program\'s', !over(b, overlay) && !over(b, others[0]), JSON.stringify(b));
+check('update window: the exact middle of the game window - not moved aside for the overlays', b.x === 520 && b.y === 289 && over(b, others[0]), JSON.stringify(b));
 check('update window: at the overlays\' level (screen-saver), shown without the keyboard', upd.level === 'screen-saver' && upd.visible);
 // a small windowed game: capped by the screen, not the game window (1.9.1 capped at game height - 20)
 game = { x: 200, y: 200, width: 640, height: 300 };
@@ -124,7 +125,7 @@ const nw = windows[windows.length - 1];
 nw.name = 'notice';
 nw.emit('ready-to-show');
 b = nw.getBounds();
-check('notice: an overlay where it would open -> beside it', !over(b, { x: 1100, y: 0, width: 300, height: 1040 }) && b.width === notice.width, JSON.stringify(b));
+check('notice (no game): the middle of the primary monitor - an overlay there does not move it', b.x === notice.x && b.y === notice.y && b.width === notice.width && over(b, { x: 1100, y: 0, width: 300, height: 1040 }), JSON.stringify(b));
 check('notice: the overlays\' level, a framed window (its title bar drags it)', nw.level === 'screen-saver' && nw.opts.frame !== false);
 order.length = 0;
 check('consent.keepTop: up -> moved to the top', consent.keepTop() === true && JSON.stringify(order) === '["notice"]');
@@ -212,11 +213,20 @@ const tick = () => new Promise((r) => setTimeout(r, 10));
   cfg.notice = ED - 1;
   const before = windows.length;
   Object.assign(uui.state(), { phase: 'available', info: { available: true, version: '9.9.9', notes: '- x', notice: { version: ED } } });
+  upd.visible = true;                                     // (업데이트 is pressed on the window: it is up)
   send('update');
   for (let i = 0; i < 50 && windows.length === before; i++) await tick();
   const un = windows[windows.length - 1];
   const q = (w) => (w && w.loaded && w.loaded.opts && w.loaded.opts.query) || {};
   check('update window -> the new notice: mode=update, seen = the edition agreed before', windows.length === before + 1 && q(un).mode === 'update' && q(un).seen === String(ED - 1), JSON.stringify(un.loaded));
+  {
+    // P3: opened from the update window -> the middle of the update window (its card), not of the game
+    const place = require(path.join(scanDir, 'src', 'shared', 'place.js'));
+    const want = place.center(560 * 1.4, 700 * 1.4, frame(upd.getBounds()), { pad: 20 });
+    const onGame = place.center(560 * 1.4, 700 * 1.4, game, { pad: 20 });
+    check('...the notice opens in the middle of the update window (not of the game)', un.opts.x === want.x && un.opts.y === want.y && un.opts.x !== onGame.x,
+      JSON.stringify([un.opts.x, un.opts.y, want, onGame]));
+  }
   un.close();
   await tick();
   check('...closed (not agreed): this version kept', uui.state().phase === 'kept', uui.state().phase);

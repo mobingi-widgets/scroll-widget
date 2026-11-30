@@ -81,6 +81,7 @@ const consent = require('./shared/consent');
 const agentLib = require('./agent-ui');
 const applogLib = require('./shared/applog');
 const applogUiLib = require('./shared/applog-ui');
+const placeLib = require('./shared/place');
 const toastLib = require('./shared/toast-ui');
 const hitpoll = require('./shared/hitpoll');
 const lockLib = require('./shared/lock');
@@ -119,7 +120,7 @@ function makeUpdateUi() {
       // hidden for want of a game: the restart stays hidden too (a quiet start) - no window popping up at night
       launch: path.join(ROOT, 'node_modules', 'electron', 'dist', 'electron.exe'), launchArgs: autoHidden() ? `. ${autostartLib.FLAG}` : '.', launchCwd: ROOT,
     }),
-    cfg: () => cfg, saveCfg, near: () => gameRectDip(), avoid: overlayRects,
+    cfg: () => cfg, saveCfg, near: () => gameAnchor(),
     // short messages go to the toast window (if toasts are off: dropped, as before); the rest to the page
     page: (m) => { if (m.type !== 'update-toast' || !notify(updateToast(m))) toPage(m); },
     quit: () => app.quit(),
@@ -144,7 +145,7 @@ let agentUi = null;
 function agentCard() {
   if (!agentUi) {
     agentUi = agentLib.create({ root: ROOT, python: process.env.MOBINGI_PYTHON || (PYTHON !== 'python' ? PYTHON : undefined), title: '주간 납품 위젯',
-      zoom: () => baseZoom, near: () => gameRectDip(), avoid: overlayRects });
+      zoom: () => baseZoom, near: () => gameAnchor() });
   }
   agentUi.open();
 }
@@ -357,7 +358,7 @@ function logLine(level, src, msg, detail) {
   try { return appLog().log(level, src, msg, detail); } catch { return null; }
 }
 function logCard(id) {
-  if (!logUi) logUi = applogUiLib.create({ log: appLog(), title: '주간 납품 위젯', zoom: () => baseZoom, near: () => gameRectDip(), avoid: overlayRects });
+  if (!logUi) logUi = applogUiLib.create({ log: appLog(), title: '주간 납품 위젯', zoom: () => baseZoom, near: () => gameAnchor() });
   logUi.open(id);
 }
 // the game reads: a drop and its end in 앱 로그 (info - the problem line says the rest); drops 3 times in 10 min = 불안정, said once an hour
@@ -486,6 +487,10 @@ ipcMain.on('tipui', (_e, action, arg) => {
 
 // ------------------------------------------------------------------ placing
 
+// Where the dialogs open (user 2026-12-01 - shared/place.js): the middle of the game window only while it is there and
+// not minimized (P1), else the middle of the primary monitor (P2) - never the game's last place (gameRectDip keeps that
+// for the overlay); not moved aside for the overlays.
+const gameAnchor = () => placeLib.gameAnchor(game, (r) => screen.screenToDipRect(null, r));
 let lastRect = null;              // last rect of the game while not minimized
 
 function gameRectDip() {
@@ -557,14 +562,6 @@ function raise() {
 function raiseDialogs() {
   // the update window, the notice, the order cards, the AI 에이전트 연결 card, 앱 로그 (1.6.2: covered within 2 s otherwise)
   for (const d of [uui, consent, orderUi, agentUi, logUi]) if (d) d.keepTop();
-}
-
-// What a dialog of ours (update window, notice) opens clear of (1.9.2 / 1.6.2, user report: it went under
-// it): this program's own window - DIP rectangles (the programs know nothing of each other since 2026-11-30).
-function overlayRects() {
-  const out = [];
-  if (win && !win.isDestroyed() && win.isVisible()) out.push(win.getBounds());
-  return out;
 }
 
 // How tall the content may be (CSS px): over the game, the area's height (area: true - the
@@ -1073,7 +1070,7 @@ function menuAct(id, opt) {
     case 'text': saveCfg({ text: stepped(opt, TEXT, cfg.text) }); toPage(windowState()); return true;
     case 'lockshrink': saveCfg({ lockShrink: opt === 'on' }); place(); toPage(windowState()); return true;
     case 'opacity': setOpacity(Number(opt)); return true;
-    case 'notice': consent.ask({ dir: __dirname, iconDir: ASSETS, title: NOTICE_TITLE, mode: 'view', zoom: baseZoom, avoid: overlayRects, near: gameRectDip }); return false;
+    case 'notice': consent.ask({ dir: __dirname, iconDir: ASSETS, title: NOTICE_TITLE, mode: 'view', zoom: baseZoom, near: gameAnchor }); return false;
     case 'agent': agentCard(); return false;
     case 'applog': logCard(); return false;
     case 'quit': app.quit(); return false;
@@ -1344,7 +1341,7 @@ if (!app.requestSingleInstanceLock()) {
       // started fine (an update waiting on update-ok.json must not roll back while the notice is read)
       const onShown = () => { if (!DEV) updater.markHealthy(path.join(app.getPath('userData'), 'update-ok.json'), VERSION); };
       // seen: an agreement to an older edition -> what changed since is marked, 달라진 점만 보기 (notice.js)
-      const answer = await consent.ask({ dir: __dirname, iconDir: ASSETS, title: NOTICE_TITLE, mode: guard ? 'guard' : 'ask', onShown, zoom: cfg.scale / 100, seen: cfg.notice || 0 });
+      const answer = await consent.ask({ dir: __dirname, iconDir: ASSETS, title: NOTICE_TITLE, mode: guard ? 'guard' : 'ask', onShown, zoom: cfg.scale / 100, near: gameAnchor, seen: cfg.notice || 0 });
       if (answer === 'rollback') { uui.rollback(); return; }
       if (answer !== true) { app.quit(); return; }
       saveCfg({ notice: noticeV, noticeAt: new Date().toISOString(), noticeDeclined: null });
@@ -1378,7 +1375,7 @@ if (!app.requestSingleInstanceLock()) {
     });
     // 게임 내 지시 (order-ui.js): a consent asked the first time each kind is used; its cards read at the update window's size
     orderUi = orderLib.create({
-      cfg: () => cfg, saveCfg, toFeed, toPage, notify, zoom: () => baseZoom, near: gameRectDip, avoid: overlayRects,
+      cfg: () => cfg, saveCfg, toFeed, toPage, notify, zoom: () => baseZoom, near: gameAnchor,
       openMenu: (build, act) => popupMenu(build, act), title: '주간 납품 위젯',
       matExtra: (name, snap) => matMenuItems(name, snap), matExtraAct: (id, opt, name) => matMenuAct(id, opt, name),
     });
