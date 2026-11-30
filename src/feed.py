@@ -26,6 +26,10 @@ stdout. It sends commands back as JSON lines on stdin:
     보고 자동 체크 (autocheck.py, user 2026-11-29): {"type": "auto-report", "item", "id", "char"} - a report
     recorded (+1, ✎ 자동 체크, widget_edits.jsonl); {"type": "auto-ask", "skill", "items"} - two fit, which?;
     {"cmd": "auto-undo", "id": n}                    the overlay's 되돌리기 on one
+    {"cmd": "keys", "on": true|false}                 a drag of the overlay: report the left mouse button and Esc
+                                                     ({"type": "keys", "lb", "esc"}) every 50 ms on a change, twice a
+                                                     second anyway, until off (2026-12-01 - a release over the game,
+                                                     run as administrator, never reached the overlay's window)
     One order at a time. The snapshot carries the running one ("order") and, per item, what a
     right-click offers (items[].order); "connector" = ok | off (exit 5) | null (not known yet).
 
@@ -871,6 +875,9 @@ GAME_TITLE = "마비노기 모바일"
 GAME = {"found": None, "minimized": False}     # the game window as watch_game_window last saw it (None: not known yet)
 
 
+KEYS_WATCH = threading.Event()     # set while the overlay drags something (stdin {"cmd": "keys", "on": true})
+
+
 def watch_game_window(owner_pid, period=0.25):
     """Report where the game's client area is and whether it is in front, so
     the overlay can sit on it. Physical pixels (per-monitor DPI aware);
@@ -900,8 +907,25 @@ def watch_game_window(owner_pid, period=0.25):
         user32.EnumWindows(enum_proto(cb), 0)
         return found[0] if found else None
 
+    user32.GetAsyncKeyState.restype = ctypes.c_short
+    keys_last = [None]
+    keys_tick = [0]
     last = None
     while True:
+        watching = KEYS_WATCH.is_set()
+        if watching:
+            # a drag: the left button and Esc as Windows has them (no window messages), 50 ms apart, then the window
+            for _ in range(5):
+                k = {"type": "keys", "lb": bool(user32.GetAsyncKeyState(0x01) & 0x8000),
+                     "esc": bool(user32.GetAsyncKeyState(0x1B) & 0x8000)}
+                if k != keys_last[0] or keys_tick[0] % 10 == 0:
+                    emit(k)
+                    keys_last[0] = k
+                keys_tick[0] += 1
+                time.sleep(0.05)
+        else:
+            keys_last[0] = None
+            keys_tick[0] = 0
         if not hwnd[0] or not user32.IsWindow(hwnd[0]):
             hwnd[0] = find()
         h = hwnd[0]
@@ -922,7 +946,8 @@ def watch_game_window(owner_pid, period=0.25):
         if state != last:
             emit(state)
             last = state
-        time.sleep(period if h else 2.0)
+        if not watching:
+            time.sleep(period if h else 2.0)
 
 
 def watch_files(period=0.5):
@@ -977,9 +1002,13 @@ def stdin_reader():
         if not line:
             continue
         try:
-            COMMANDS.put(json.loads(line))
+            cmd = json.loads(line)
         except json.JSONDecodeError:
-            pass
+            continue
+        if isinstance(cmd, dict) and cmd.get("cmd") == "keys":     # at once, not behind a game call in the queue
+            (KEYS_WATCH.set if cmd.get("on") else KEYS_WATCH.clear)()
+            continue
+        COMMANDS.put(cmd)
     COMMANDS.put({"cmd": "quit"})   # the window went away
 
 

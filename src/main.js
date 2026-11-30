@@ -103,6 +103,9 @@ let feed = null;
 let quitting = false;
 let lastErr = '';
 let game = { found: false };     // latest gamewin report from feed.py
+// the left button and Esc during a drag (user 2026-12-01: a release over the game never reached the overlay) -
+// feed.py reads them while asked ({"cmd": "keys", "on": ...})
+const dragKeys = require('./shared/dragkeys').create({ send: (on) => toFeed({ cmd: 'keys', on }) });
 let height = 300;
 let interactive = false;         // the window is taking clicks right now (hitpoll.js decides)
 let hits = null;                 // hitpoll.js
@@ -671,6 +674,17 @@ function showBars(near) {
   }, 400);
 }
 
+// Esc during a drag (dock.js put it back where it was): as after a drop, nothing saved
+function afterCancel() {
+  toPage(windowState());
+  if (!appMode && win && !win.isDestroyed()) {
+    win.setIgnoreMouseEvents(true, { forward: true });
+    interactive = false;
+  }
+  place();
+  showBars(hits ? hits.isNear() : false);
+}
+
 function onDrop(r) {
   if (r.appPos) saveCfg({ appPos: r.appPos });
   else {
@@ -713,6 +727,7 @@ function startFeed() {
       if (!line) continue;
       let obj;
       try { obj = JSON.parse(line); } catch { continue; }
+      if (obj.type === 'keys') { dragKeys.feed(obj); continue; }      // (during a drag: the button and Esc)
       if (obj.type === 'gamewin') {
         const wasVisible = gameVisible();
         game = obj;
@@ -1334,7 +1349,7 @@ if (!app.requestSingleInstanceLock()) {
       gameRect: gameRectDip, appMode: () => appMode, valign: () => cfg.valign, dock: () => cfg.dock,
       cursor: () => screen.getCursorScreenPoint(),
       onState: (s) => toPage({ type: 'movemode', ...s }),
-      onDrop,
+      onDrop, keys: dragKeys, onCancel: afterCancel,     // (a release over the game; Esc - user 2026-12-01)
     });
     if (DEMO) { setTimeout(demoShots, 1500); return; }
     if (FAKE_GAME) {

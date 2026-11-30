@@ -111,7 +111,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
     r = await drag([[404, 30], [404, 64]]);
     check('docked top, pulled down -> still top, margin 64 (no snapping off)', dropped.dock === 'top' && dropped.m === 64 && win.b.y === 64, dropped);
     check('...the guide: "위에 붙음 · 여백 64px · 가로 …% (가운데)", the top line lit, a ruler 0 -> 64, the middle line across',
-      /^위에 붙음 · 여백 64px · 가로 \d+% \(가운데\)$/.test(r.model.label.text) && r.model.lines[2].on && r.model.ruler && r.model.ruler.y1 === 0 && r.model.ruler.y2 === 64
+      /^위에 붙음 · 여백 64px · 가로 \d+% \(가운데\) · Esc 취소$/.test(r.model.label.text) && r.model.lines[2].on && r.model.ruler && r.model.ruler.y1 === 0 && r.model.ruler.y2 === 64
       && r.model.mid && r.model.mid.v === false && r.model.mid.at === 300, r.model);
     // along the edge: x moves, the margin stays
     await drag([[404, 64], [600, 64]]);

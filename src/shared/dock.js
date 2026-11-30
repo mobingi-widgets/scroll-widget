@@ -22,6 +22,13 @@
 // area taller than half the game window, it keeps its side (no jump for a small move).
 // Nothing here takes keyboard focus (the guide is never focusable).
 //
+// Letting go, and Esc (user 2026-12-01: a drag went on after the mouse was let go - the release came over the game,
+// run as administrator, and never reached the overlay's window). With opts.keys (dragkeys.js - the program's tracker
+// reads the left button and Esc from Windows during a drag) every drag here - moving, the width bar, the height bar -
+// ends when the button is up, wherever the pointer is, and Esc cancels it: the overlay back where it was, the width /
+// height as they were. Without a word from the tracker (none, or it stopped answering) a move ends on its own after
+// STILL_MS without the pointer moving (dropped where it is). A press again on the overlay ends it too (the page's own).
+//
 // The position (user 2026-12-01): the overlay is docked on ONE edge of the game window - dock 'top' | 'bottom' |
 // 'left' | 'right', m = its margin from that edge (DIP) - or on none (dock null, "자유": a first place, an old
 // setting). Each axis is kept by what it hangs on, so it shrinks toward that (잠금 때 작게 / 매우 작게):
@@ -43,6 +50,8 @@ const path = require('path');
 const SNAP = 20;          // DIP: this close to a snap line -> on it
 const GAP = 8;            // DIP: a snapped edge keeps this gap
 const GRID = 4;           // DIP: free placement grid
+const STILL_MS = 10000;   // no word of the button and no movement this long: the drag is dropped where it is
+const KEYS_FRESH_MS = 1500;   // a key report older than this is no word (the tracker reports twice a second anyway)
 
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 
@@ -97,7 +106,8 @@ function migrate(a, g, zoom) {
 function create(opts) {
   // opts: { win, name, title, gameRect() -> DIP rect | null, appMode() -> bool, valign() -> the
   //         side the content sticks to now, onState(state) (to the page), onDrop(result),
-  //         cursor() (optional, tests) }
+  //         cursor() (optional, tests), keys (dragkeys.js - the button / Esc during a drag; optional),
+  //         onCancel() (after Esc put it back where it was: the program puts itself right; optional) }
   const { win, name, title } = opts;
   // the shared registry of before (until 2026-11-30): this program's own old entry goes, once; the folder stays
   // (another program's may still be there - an old one ignores entries older than 15 s anyway)
@@ -175,9 +185,24 @@ function create(opts) {
     win.setBounds({ x: Math.round(x), y: Math.round(y), width: drag.w, height: drag.h });
   }
 
+  // the button and Esc as the tracker last read them (dragkeys.js) -> 'up' | 'esc' | null (still down, or no word)
+  const keysSay = () => {
+    const k = opts.keys && opts.keys.state();
+    if (!k || Date.now() - k.at > KEYS_FRESH_MS) return null;
+    return k.esc ? 'esc' : !k.lb ? 'up' : null;
+  };
+  const fresh = () => { const k = opts.keys && opts.keys.state(); return !!k && Date.now() - k.at <= KEYS_FRESH_MS; };
+
   function step() {
     if (!drag || !win || win.isDestroyed()) return;
     const p = (drag.cursor || opts.cursor)();
+    if (!drag.ending) {
+      const say = keysSay();
+      if (say === 'esc') { cancel(); return; }
+      if (say === 'up') { end(); return; }                   // let go (over the game too)
+      if (p.x !== drag.px || p.y !== drag.py) { drag.px = p.x; drag.py = p.y; drag.still = Date.now(); }
+      else if (!fresh() && Date.now() - drag.still > (opts.stillMs || STILL_MS)) { end(); return; }    // no word, not moving: dropped
+    }
     let x = p.x - drag.ox;
     let y = p.y - drag.oy;
     const g = opts.appMode() ? null : opts.gameRect();
@@ -199,6 +224,7 @@ function create(opts) {
     if (s.d) parts.push(`여백 ${d.m}px`);
     if (!across) parts.push(`가로 ${pct(d.cx)} (가운데)`);
     if (s.d !== 'top' && s.d !== 'bottom') parts.push(up ? `아래 끝 ${pct(d.fyb)}` : `세로 ${pct(d.fy)}`, `${up ? '위로' : '아래로'} 펼침`);
+    parts.push('Esc 취소');
     const text = parts.join(' · ');
     const bx = x - g.x;
     const by = y - g.y;
@@ -233,8 +259,10 @@ function create(opts) {
     const c = (testCursor || opts.cursor)();
     const b = win.getBounds();
     const now = opts.dock ? opts.dock() : undefined;           // docked on now (undefined: an old setting - free here)
-    drag = { ox: c.x - b.x, oy: c.y - b.y, w: b.width, h: b.height, cursor: testCursor || null,
+    drag = { ox: c.x - b.x, oy: c.y - b.y, w: b.width, h: b.height, cursor: testCursor || null, from: { ...b },
+      px: c.x, py: c.y, still: Date.now(), ending: false,
       dock: now === 'top' || now === 'bottom' || now === 'left' || now === 'right' ? now : null };
+    if (opts.keys) opts.keys.start();
     win.setIgnoreMouseEvents(false);
     const g = opts.appMode() ? null : opts.gameRect();
     if (g && guide && guideReady) {
@@ -253,9 +281,11 @@ function create(opts) {
 
   function end() {
     if (!drag) return null;
+    drag.ending = true;                       // (its last step only places it - no key check, no ending again)
     step();
     clearInterval(timer);
     timer = null;
+    if (opts.keys) opts.keys.stop();
     const size = { width: drag.w, height: drag.h };
     const docked = drag.dock;
     drag = null;
@@ -272,6 +302,20 @@ function create(opts) {
     opts.onState({ on: false, blocked: false, label: '' });
     opts.onDrop(result);
     return result;
+  }
+
+  // Esc: back where it was before the drag, nothing saved (opts.onCancel lets the program put itself right again)
+  function cancel() {
+    if (!drag) return;
+    clearInterval(timer);
+    timer = null;
+    const from = drag.from;
+    drag = null;
+    if (opts.keys) opts.keys.stop();
+    if (guide && !guide.isDestroyed()) guide.setOpacity(0);
+    if (win && !win.isDestroyed()) win.setBounds(from);
+    opts.onState({ on: false, blocked: false, label: '' });
+    if (opts.onCancel) opts.onCancel();
   }
 
   function createGuide() {
@@ -308,12 +352,24 @@ function create(opts) {
     const room = Infinity;
     const from = Number.isFinite(base) ? base : Math.round(b.width / zoom);
     wdrag = { side, zoom, min, max, onWidth, anchor, room, from, x0: opts.cursor().x, last: from };
+    if (opts.keys) opts.keys.start();
     clearInterval(wtimer);
     wtimer = setInterval(() => widthStep(false), 16);
   }
   function widthStep(done) {
     if (!wdrag || !win || win.isDestroyed()) return;
     const d = wdrag;
+    if (!done) {
+      const say = keysSay();
+      if (say === 'up') { widthEnd(); return; }
+      if (say === 'esc') {                          // back to the width it had (saved as it was)
+        clearInterval(wtimer);
+        wdrag = null;
+        if (opts.keys) opts.keys.stop();
+        d.onWidth(d.from, true);
+        return;
+      }
+    }
     const moved = (d.side === 'left' ? d.x0 - opts.cursor().x : opts.cursor().x - d.x0) / d.zoom;   // CSS px, + = wider
     const steps = Math.round(moved / GRID);
     let css = d.from;                                    // not moved (a click, a double-click): unchanged
@@ -328,6 +384,7 @@ function create(opts) {
     clearInterval(wtimer);
     widthStep(true);
     wdrag = null;
+    if (opts.keys) opts.keys.stop();
   }
 
   // ------------------------------------------------------------ height bar
@@ -340,12 +397,24 @@ function create(opts) {
   function heightStart({ up, zoom, base, min, max, onHeight }) {
     const top = Math.max(min, max);
     hdrag = { up, zoom, base, min, top, onHeight, y0: opts.cursor().y, moved: false, last: base };
+    if (opts.keys) opts.keys.start();
     clearInterval(htimer);
     htimer = setInterval(() => heightStep(false), 16);
   }
   function heightStep(done) {
     if (!hdrag) return;
     const d = hdrag;
+    if (!done) {
+      const say = keysSay();
+      if (say === 'up') { heightEnd(); return; }
+      if (say === 'esc') {                          // back to the height it had: as a click (not moved - nothing saved)
+        clearInterval(htimer);
+        hdrag = null;
+        if (opts.keys) opts.keys.stop();
+        d.onHeight(d.base, true, false);
+        return;
+      }
+    }
     const dy = opts.cursor().y - d.y0;
     if (Math.abs(dy) >= 2) d.moved = true;
     const css = d.moved ? Math.round(clamp(d.base + (d.up ? -dy : dy) / d.zoom, d.min, Math.max(d.min, d.top))) : d.base;
@@ -356,9 +425,10 @@ function create(opts) {
     clearInterval(htimer);
     heightStep(true);
     hdrag = null;
+    if (opts.keys) opts.keys.stop();
   }
 
-  return { start, end, active: () => !!drag, guideWindow: () => guide,
+  return { start, end, cancel, active: () => !!drag, guideWindow: () => guide,
     widthStart, widthEnd, widthActive: () => !!wdrag, heightStart, heightEnd, heightActive: () => !!hdrag };
 }
 
