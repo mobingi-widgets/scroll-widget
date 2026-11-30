@@ -185,10 +185,15 @@ function create(opts) {
     win.setBounds({ x: Math.round(x), y: Math.round(y), width: drag.w, height: drag.h });
   }
 
-  // the button and Esc as the tracker last read them (dragkeys.js) -> 'up' | 'esc' | null (still down, or no word)
-  const keysSay = () => {
+  // the button and Esc as the tracker last read them (dragkeys.js) -> 'up' | 'esc' | null (still down, or no word).
+  // 'up' only once this drag (d) was seen down: if Windows cannot read the button (the game in front, run as
+  // administrator) the tracker says "up" all along - that must not end every drag at once; the page's own release
+  // and the STILL_MS rule are left then
+  const keysSay = (d) => {
     const k = opts.keys && opts.keys.state();
     if (!k || Date.now() - k.at > KEYS_FRESH_MS) return null;
+    if (k.lb) d.sawDown = true;
+    if (!d.sawDown) return null;                 // (Esc too: a tracker that cannot read the keys says nothing here)
     return k.esc ? 'esc' : !k.lb ? 'up' : null;
   };
   const fresh = () => { const k = opts.keys && opts.keys.state(); return !!k && Date.now() - k.at <= KEYS_FRESH_MS; };
@@ -197,11 +202,11 @@ function create(opts) {
     if (!drag || !win || win.isDestroyed()) return;
     const p = (drag.cursor || opts.cursor)();
     if (!drag.ending) {
-      const say = keysSay();
+      const say = keysSay(drag);
       if (say === 'esc') { cancel(); return; }
       if (say === 'up') { end(); return; }                   // let go (over the game too)
       if (p.x !== drag.px || p.y !== drag.py) { drag.px = p.x; drag.py = p.y; drag.still = Date.now(); }
-      else if (!fresh() && Date.now() - drag.still > (opts.stillMs || STILL_MS)) { end(); return; }    // no word, not moving: dropped
+      else if ((!fresh() || !drag.sawDown) && Date.now() - drag.still > (opts.stillMs || STILL_MS)) { end(); return; }    // no (usable) word, not moving: dropped
     }
     let x = p.x - drag.ox;
     let y = p.y - drag.oy;
@@ -360,7 +365,7 @@ function create(opts) {
     if (!wdrag || !win || win.isDestroyed()) return;
     const d = wdrag;
     if (!done) {
-      const say = keysSay();
+      const say = keysSay(d);
       if (say === 'up') { widthEnd(); return; }
       if (say === 'esc') {                          // back to the width it had (saved as it was)
         clearInterval(wtimer);
@@ -405,7 +410,7 @@ function create(opts) {
     if (!hdrag) return;
     const d = hdrag;
     if (!done) {
-      const say = keysSay();
+      const say = keysSay(d);
       if (say === 'up') { heightEnd(); return; }
       if (say === 'esc') {                          // back to the height it had: as a click (not moved - nothing saved)
         clearInterval(htimer);

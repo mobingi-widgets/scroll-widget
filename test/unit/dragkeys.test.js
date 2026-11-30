@@ -92,6 +92,17 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
     check('a new drag starts with no word (the last drag\'s "up" not kept): it goes on', dk.active() && keys.state() === null);
     dk.end();
 
+    // 4b) a tracker that cannot read the keys (the game in front, run as administrator - Windows gives 0): it says "up"
+    // all along. That must not end the drag at once: "up" and Esc count only once this drag was seen down
+    press();
+    for (let i = 0; i < 4; i += 1) { keys.feed({ lb: false, esc: false }); cursor = { x: cursor.x + 5, y: cursor.y }; await wait(50); }
+    check('a tracker that only ever says "up" (never "down" in this drag): the drag goes on, following the pointer', dk.active() && ev.drop === null);
+    keys.feed({ lb: false, esc: true });
+    await wait(60);
+    check('...its Esc is not believed either (nothing read at all - no cancel from it)', dk.active() && ev.cancel === 1);
+    for (let i = 0; i < 8; i += 1) { keys.feed({ lb: false, esc: false }); await wait(50); }
+    check('...then the pointer still past stillMs (fresh reports, but no usable word): dropped where it is', !dk.active() && ev.drop !== null);
+
     // 5) the width bar and the height bar
     let width = null;
     dk.widthStart({ side: 'right', zoom: 1, min: 100, max: 600, base: 300, onWidth: (w, done) => { width = [w, done]; } });
