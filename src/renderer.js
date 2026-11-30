@@ -91,12 +91,13 @@ function skillTip(s) {
 // screenshot of the game's 생활 스킬 screen (icons/extract_glyphs.py) - game art is not
 // shipped. A skill without one falls back to its first letter.
 
+let iconBase = '../icons/';          // (an 'icons' message: run as a 모빙기 애드온 add-on, its data's icons/)
 function glyph(name, cls) {
   const g = span('glyph ' + (cls || ''));
   const img = el('img');
   img.alt = '';
   img.onerror = () => { g.replaceChildren(document.createTextNode(skillAbbr(name).slice(0, 1))); g.classList.add('txt'); };
-  img.src = `../icons/${skillIcon(name) || 'none'}.png`;     // the user's glyphs: icons/ at the program root
+  img.src = `${iconBase}${skillIcon(name) || 'none'}.png`;     // the user's glyphs: icons/ at the program root (an add-on: its data's)
   g.appendChild(img);
   return g;
 }
@@ -1397,6 +1398,8 @@ window.widget.onFeed((d) => {
   } else if (d.type === 'maybe_report') {
     const t = recentClick.get(d.item);
     if (!t || Date.now() - t > 180000) { asks.add(d.item); drawAsks(); }
+  } else if (d.type === 'icons') {
+    if (d.base && d.base !== iconBase) { iconBase = d.base; if (snap) draw(); }
   } else if (d.type === 'window') {
     document.body.classList.toggle('expanded', !!d.expanded);
     modeDots();

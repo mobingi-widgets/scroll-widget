@@ -41,7 +41,7 @@ let nBuilt = 0;
 for (const f of code) {
   for (const m of read(f).matchAll(/path\.join\((__dirname|ROOT|ASSETS)((?:,\s*'[^']*')+)\)/g)) {
     const parts = [...m[2].matchAll(/'([^']*)'/g)].map((x) => x[1]);
-    if (parts.some((p) => ['.git', 'node_modules', '.scroll-widget-update', 'update-ok.json'].includes(p) || p.startsWith('.'))) {
+    if (parts.some((p) => ['.git', 'node_modules', '.scroll-widget-update', 'update-ok.json', 'runtime'].includes(p) || p.startsWith('.'))) {
       if (!(parts[0] === '..')) continue;                 // the developer's copy, the runtime, made at run time
     }
     nBuilt++;

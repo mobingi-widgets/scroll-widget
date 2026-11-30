@@ -8,7 +8,12 @@ in it, so the folder can be handed to someone else as it is:
     %APPDATA%/mobingi-scroll-widget/data-dir.txt
                                          a folder written there (one line) - an installed
                                          copy that should keep using another folder's data,
-                                         e.g. the mobingi workspace's runs/ (survives updates)
+                                         e.g. the mobingi workspace's runs/ (survives updates).
+                                         As a 모빙기 애드온 add-on APPDATA is the host's sandbox
+                                         (<host data>/appdata), so the pointer is read there
+    MOBINGI_WIDGET_HOME=<dir>            run as an add-on: its own data folder (the host's
+                                         addon-data/scroll-widget/data, set by main.js) - each
+                                         version is a fresh folder, data/ beside it would be lost
     <workspace>/runs                     when this folder sits in the mobingi workspace
                                          (shared with its tools: run logs, loot logs)
     <this folder>/data                   otherwise (a standalone copy)
@@ -36,7 +41,7 @@ def data_dir():
     if env:
         path = env
     else:
-        path = _pointer()
+        path = _pointer() or os.environ.get("MOBINGI_WIDGET_HOME")
         if not path:
             parent = os.path.dirname(PROGRAM)
             if os.path.isfile(os.path.join(parent, "tools", "mmlib.py")) and os.path.isdir(os.path.join(parent, "runs")):

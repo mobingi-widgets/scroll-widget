@@ -11,9 +11,18 @@ Only when the user asks for one (workspace policy).
     scroll-widget-full.zip       the same bytes under a fixed name, signed on its own - for links to
                                  releases/latest/download/ (not in latest.json: updaters never see it)
     scroll-widget-<v>-app.zip    the same files at the top, without icons/ - what an update swaps
-                                 in (node_modules, data/ and icons/ stay where they are)
+                                 in (node_modules, data/ and icons/ stay where they are); also what
+                                 모빙기 애드온 installs it from (an add-on)
+    both carry runtime/python: python.org's embeddable Python 3.12.10 (user 2026-12-01 - the feed then
+    runs on any PC, no Python to install): the zip downloaded once into <out>/cache/, its sha256 pinned
+    (PY_EMBED), every file as it came except python312._pth (ours: src/ on the path, no site), and
+    runtime/python/runtime.json - the official file list, for the release precheck:
+        {"schema": 1, "source": {"url", "name", "sha256"}, "files": {name: sha256 - as in the official zip},
+         "ours": {name: sha256 - replaced by this build}}
+    (LICENSE.txt, the PSF license, is one of the official files.)
     scroll-widget-notice-<N>.html the notice (이용 안내) of this version, N = its notice-version
-    latest.json                  {schema, app, version, pub_date, notes (CHANGELOG), runtime, notice, assets}
+    latest.json                  {schema, app, version, pub_date, notes (CHANGELOG), runtime, notice, assets, icon}
+                                 icon: assets/tray@2x.png at 64x64 as a data: URL (feed_icon - 모빙기 애드온's list)
     *.minisig                    each of the five, signed by <workspace>/tools/release/sign.js
 --release first runs `npm test` (test/run.js) and makes nothing if a suite fails.
 Publishing them (tag v<version>) is done separately (tools/release/publish.js).
@@ -47,10 +56,21 @@ NAME = "주간 납품 위젯"
 APP_ID = "scroll-widget"
 SIBLING = "mangho-scanner"           # the other overlay: src/shared/ must match it
 INCLUDE_EXT = {".js", ".html", ".css", ".py", ".json", ".md", ".bat", ".png", ".ps1"}
-SKIP_DIRS = {"node_modules", "data", "__pycache__", ".git", "test", "scripts"}   # tests and dev tools never ship
+SKIP_DIRS = {"node_modules", "data", "__pycache__", ".git", "test", "scripts",
+             "runtime"}   # tests and dev tools never ship (runtime/: python_runtime adds it, a local copy never)
 SKIP_FILES = {"package-lock.json",
               "AGENTS.md", "CLAUDE.md"}      # instructions for AI agents in the workspace - never shipped
 KEY_LIKE = re.compile(r"(\.pem$|\.key$|minisign|\.credentials)", re.I)
+ICON_MAX = 8192                      # 모빙기 애드온's cap on a feed icon (source-feed.js ICON_MAX)
+# python.org's embeddable package; sha256 of the file as downloaded 2026-11-30 (its MD5 fe8ef205f2e9c3ba44d0cf9954e1abd3
+# matches the one python.org's 3.12.10 page lists)
+PY_EMBED = {"url": "https://www.python.org/ftp/python/3.12.10/python-3.12.10-embed-amd64.zip",
+            "name": "python-3.12.10-embed-amd64.zip",
+            "sha256": "4acbed6dd1c744b0376e3b1cf57ce906f9dc9e95e68824584c8099a63025a3c3"}
+PY_PTH = "python312._pth"
+# ours: the stdlib zip, the folder itself, and the program's src/ (runtime/python -> ../../src: feed.py's imports of
+# its own modules - a ._pth replaces sys.path, the script's folder is not added); no site (nothing installed)
+PY_PTH_TEXT = "python312.zip\n.\n../../src\n"
 
 
 def version():
@@ -143,7 +163,59 @@ def check(picked):
 def write_zip(out, entries):
     with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
         for full, arc in entries:
-            z.write(full, arc)
+            if isinstance(full, bytes):
+                z.writestr(arc, full)          # (runtime/python: bytes from the official zip, or ours)
+            else:
+                z.write(full, arc)
+
+
+def python_runtime(cache_dir):
+    """runtime/python for the zips: [(bytes, 'runtime/python/<name>')] - the official embeddable zip (downloaded once into
+    cache_dir, refused if its sha256 is not PY_EMBED's), python312._pth ours, runtime.json the file list."""
+    import urllib.request
+    os.makedirs(cache_dir, exist_ok=True)
+    src = os.path.join(cache_dir, PY_EMBED["name"])
+    if not os.path.isfile(src) or hashlib.sha256(open(src, "rb").read()).hexdigest() != PY_EMBED["sha256"]:
+        tmp = src + ".part"
+        with urllib.request.urlopen(PY_EMBED["url"], timeout=120) as r, open(tmp, "wb") as fh:
+            fh.write(r.read())
+        got = hashlib.sha256(open(tmp, "rb").read()).hexdigest()
+        if got != PY_EMBED["sha256"]:
+            os.remove(tmp)
+            raise SystemExit("받은 %s의 sha256이 고정값과 다름 (%s) — 만들지 않음" % (PY_EMBED["name"], got))
+        os.replace(tmp, src)
+    out, files, ours = [], {}, {}
+    with zipfile.ZipFile(src) as z:
+        for info in z.infolist():
+            if info.is_dir():
+                continue
+            data = z.read(info)
+            files[info.filename] = hashlib.sha256(data).hexdigest()
+            if info.filename == PY_PTH:
+                continue
+            out.append((data, "runtime/python/" + info.filename))
+    pth = PY_PTH_TEXT.encode("ascii")
+    ours[PY_PTH] = hashlib.sha256(pth).hexdigest()
+    out.append((pth, "runtime/python/" + PY_PTH))
+    del files[PY_PTH]
+    listing = {"schema": 1, "source": PY_EMBED, "files": files, "ours": ours}
+    out.append((json.dumps(listing, indent=1, sort_keys=True).encode("utf-8"), "runtime/python/runtime.json"))
+    return out
+
+
+def feed_icon():
+    """The app's icon for its add-on row in 모빙기 애드온's 확장 프로그램: assets/tray@2x.png (the widget has no larger
+    one) at 64 x 64, a PNG data URI - over 8 KB stops the release."""
+    import base64
+    import io
+    from PIL import Image
+    im = Image.open(os.path.join(HERE, "assets", "tray@2x.png")).convert("RGBA").resize((64, 64), Image.LANCZOS)
+    buf = io.BytesIO()
+    im.save(buf, "PNG", optimize=True)
+    data = buf.getvalue()
+    if len(data) > ICON_MAX:
+        raise SystemExit("피드 아이콘이 %d바이트 — 8KB(%d)를 넘어 릴리스를 만들지 않음" % (len(data), ICON_MAX))
+    return "data:image/png;base64," + base64.b64encode(data).decode("ascii")
 
 
 def asset(path):
@@ -226,10 +298,20 @@ def main(argv):
         print("개인 정보·키가 들어 있어 만들지 않음:\n  " + "\n  ".join(bad))
         return 1
     ver = version()
+    if "--runtime" in argv:                  # (the test: runtime/python unpacked into <dir>/runtime/python, nothing else)
+        dest = argv[argv.index("--runtime") + 1]
+        for data, arc in python_runtime(os.path.join(out_root, "cache")):
+            p = os.path.join(dest, *arc.split("/"))
+            os.makedirs(os.path.dirname(p), exist_ok=True)
+            with open(p, "wb") as fh:
+                fh.write(data)
+        print(dest)
+        return 0
+    runtime = python_runtime(os.path.join(out_root, "cache"))
     if not release:
         os.makedirs(out_root, exist_ok=True)
         out = os.path.join(out_root, "%s %s.zip" % (NAME, ver))
-        write_zip(out, [(full, os.path.join(NAME, rel)) for full, rel in picked])
+        write_zip(out, [(full, os.path.join(NAME, rel)) for full, rel in picked] + [(d, NAME + "/" + a) for d, a in runtime])
         print("%s · %d개 파일" % (out, len(picked)))
         for _, rel in picked:
             print("  " + rel)
@@ -243,16 +325,17 @@ def main(argv):
         print("npm test 실패 — 릴리스를 만들지 않음:\n" + "\n".join(out.strip().splitlines()[-40:]))
         return 1
     print("  " + out.strip().splitlines()[-1])
+    icon = feed_icon()                        # (over the cap stops the release before anything is built)
     rel_dir = os.path.join(out_root, "release", APP_ID, ver)
     os.makedirs(rel_dir, exist_ok=True)
     for n in os.listdir(rel_dir):
         os.remove(os.path.join(rel_dir, n))
     full = os.path.join(rel_dir, "%s-%s-full.zip" % (APP_ID, ver))
     appzip = os.path.join(rel_dir, "%s-%s-app.zip" % (APP_ID, ver))
-    write_zip(full, [(f, os.path.join(NAME, rel)) for f, rel in picked])
+    write_zip(full, [(f, os.path.join(NAME, rel)) for f, rel in picked] + [(d, NAME + "/" + a) for d, a in runtime])
     # the update keeps icons/ in place (the user's own glyph PNGs live there)
     # (and docs/ - the README's pictures are not needed to run)
-    write_zip(appzip, [(f, rel) for f, rel in picked if not rel.startswith(("icons" + os.sep, "docs" + os.sep))])
+    write_zip(appzip, [(f, rel) for f, rel in picked if not rel.startswith(("icons" + os.sep, "docs" + os.sep))] + runtime)
     # the notice (이용 안내) of this version: shown before the download when its version went up
     nver = notice_version()
     notice = os.path.join(rel_dir, "%s-notice-%d.html" % (APP_ID, nver))
@@ -262,9 +345,10 @@ def main(argv):
         "schema": 1, "app": APP_ID, "version": ver,
         "pub_date": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
         "notes": changelog_notes(ver),
-        "runtime": {"electron": electron_version(), "python": ">=3.10"},
+        "runtime": {"electron": electron_version(), "python": "3.12.10 (runtime/python)"},
         "notice": {"version": nver, **asset(notice)},
         "assets": {"app": asset(appzip), "full": asset(full)},
+        "icon": icon,
     }
     # the first-install zip again under a fixed name (user 2026-11-27): posts can link
     # releases/latest/download/<app>-full.zip and always hand out the newest build. Same bytes,

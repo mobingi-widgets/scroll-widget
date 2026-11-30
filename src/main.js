@@ -20,6 +20,18 @@ const { spawn } = require('child_process');
 // the program's folders: src/ (this file and the program's own pages), src/shared/ (the copies every overlay
 // shares), assets/ (icons, sounds), the program root above them (package.json, docs/, node_modules)
 const ROOT = path.join(__dirname, '..');
+const { pathToFileURL } = require('url');
+// the Python the feed runs with (user 2026-12-01: "스탠드얼론 파이썬을 ... 임베드 형식으로 구동하는게 제일 어디서나 실행하기
+// 안전"): MOBINGI_PYTHON; else the bundled one - runtime/python, python.org's embeddable 3.12.10 the release builds ship
+// (scripts/build_dist.py python_runtime: its sha256 pinned, its ._pth puts src/ on the path); else python on PATH (a
+// source checkout)
+const BUNDLED_PY = path.join(ROOT, 'runtime', 'python', 'python.exe');
+const PYTHON = process.env.MOBINGI_PYTHON || (fs.existsSync(BUNDLED_PY) ? BUNDLED_PY : 'python');
+// run as a 모빙기 애드온 add-on (its runtime names the app mobingi-addon:<id>): the user's files - records (data/) and
+// the glyphs (icons/) - in its own data (the host's addon-data/scroll-widget): each version is a fresh folder there,
+// so the ones beside the program would be left behind by an update
+const AS_ADDON = /^mobingi-addon:/.test(app.getName());
+const addonHome = (sub) => { const d = path.join(app.getPath('userData'), sub); try { fs.mkdirSync(d, { recursive: true }); } catch { /* read-only: none */ } return d; };
 const ASSETS = path.join(ROOT, 'assets');
 const dockLib = require('./shared/dock');
 const ctxLib = require('./shared/ctxmenu');
@@ -90,7 +102,7 @@ function updateToast(m) {
 let agentUi = null;
 function agentCard() {
   if (!agentUi) {
-    agentUi = agentLib.create({ root: ROOT, python: process.env.MOBINGI_PYTHON, title: '주간 납품 위젯',
+    agentUi = agentLib.create({ root: ROOT, python: process.env.MOBINGI_PYTHON || (PYTHON !== 'python' ? PYTHON : undefined), title: '주간 납품 위젯',
       zoom: () => baseZoom, near: () => gameRectDip(), avoid: overlayRects });
   }
   agentUi.open();
@@ -710,11 +722,10 @@ function onDrop(r) {
 // --------------------------------------------------------------------- feed
 
 function startFeed() {
-  const py = process.env.MOBINGI_PYTHON || 'python';
-  feed = spawn(py, ['-u', path.join(__dirname, 'feed.py'), '--owner-pid', String(process.pid)], {
+  feed = spawn(PYTHON, ['-u', path.join(__dirname, 'feed.py'), '--owner-pid', String(process.pid)], {
     cwd: ROOT,
     windowsHide: true,
-    env: { ...process.env, PYTHONIOENCODING: 'utf-8', PYTHONUTF8: '1' },
+    env: { ...process.env, PYTHONIOENCODING: 'utf-8', PYTHONUTF8: '1', ...(AS_ADDON ? { MOBINGI_WIDGET_HOME: addonHome('data') } : {}) },
   });
   sync.feedDead = false;
   if (autoHidden()) toFeed({ cmd: 'pause' });      // hidden for want of a game (a quiet start, a restarted feed)
@@ -1135,6 +1146,7 @@ function createWindow() {
     win.webContents.setZoomFactor(zoom);
     toPage(windowState());
     toPage({ type: 'mode', app: appMode });
+    if (AS_ADDON) toPage({ type: 'icons', base: `${pathToFileURL(addonHome('icons')).href}/` });   // (the glyphs: an add-on's data)
     barsOn = false;                    // a (re)loaded page starts with the size bars hidden
     room = undefined;                  // a reloaded page has to hear the room again
     lastProblems = '';
