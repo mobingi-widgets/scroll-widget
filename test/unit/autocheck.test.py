@@ -41,7 +41,9 @@ def check(what, cond, extra=""):
 
 
 KEY = "1030|궁수"
-WEEK = "2026-11-26"
+# the game's current week: feed.py moves an older record on to it (ws.roll_week_if_due - counts to 0, so nothing is
+# ready); a fixed date broke this at the first Monday 06:00 reset after it (2026-11-30)
+WEEK = ws.week_start()
 SWORD, CRES, PARTS, KIT = "론 엣지소드S", "크레센트 엣지소드", "마법 유탄 부품", "전문 캠프파이어 키트"
 SMITH, HANDI = "대장 기술", "핸디크래프트"
 RECIPES = {SWORD: {"kind": "craft", "per": 1, "ingredients": [("강철괴", 5), ("가죽", 2)]},
