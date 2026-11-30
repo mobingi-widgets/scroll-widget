@@ -2,8 +2,11 @@
 rem Weekly delivery widget (read-only overlay). Keep this file ASCII: cmd reads it in the system code page.
 setlocal
 cd /d "%~dp0"
+rem The release ships its own Python (runtime\python); only a source checkout needs one on PATH.
+if exist "runtime\python\python.exe" goto havepython
 where python >nul 2>nul
 if errorlevel 1 goto nopython
+:havepython
 if exist "node_modules\electron\dist\electron.exe" goto run
 echo First run: installing Electron...
 call npm install --no-audit --no-fund
