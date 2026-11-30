@@ -65,6 +65,11 @@ body.lock-big [data-lock-fade] { opacity: .3; }
 #lockhint.big.compact { padding: 0; justify-content: center; gap: 4px; font-size: 11.5px; }
 #lockhint.big.compact .lk { font-size: 26px; }
 
+/* data-bubble (mobingi-addon's small ☰ widget, 2026-12-01): the big hint is the 🔒 alone filling the widget (lock-ui.js
+   sizes it), its words in the page's own bubble; the 🔓 the same */
+#lockhint.big.mini { padding: 0; gap: 0; justify-content: center; }
+#lockhint.big.mini .lt { display: none; }
+
 #lockhint .lk.wiggle { animation: lock-wiggle .24s ease-out; }
 @keyframes lock-wiggle {
   0% { transform: rotate(0); }

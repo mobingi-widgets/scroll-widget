@@ -11,6 +11,10 @@
 // that is showing. The hints fit it: the big one fills it with the attribute's short words, the
 // small one sits in its bottom-right corner; while the big one shows, what is marked data-lock-fade
 // fades (lock.css) so the words read cleanly. Without one (the widget, the full list) nothing changes.
+// A bubble (data-bubble="<selector>" on this script tag - mobingi-addon's small ☰ widget, user 2026-12-01: the big
+// 🔒 and its words ran far past a 40 px window): the big hint is only the 🔒, sized to the bound and filling it, and
+// the words go into the page's own element the selector names (a translucent bubble by the ☰, the update bubble's
+// look) - shown while shaking, hidden otherwise. The 🔓 keeps that shape. A page without data-bubble: as before.
 // The switch (user 2026-11-27): a padlock button put first in the header (data-button) - a line
 // drawing, not the 🔒 emoji (on a post line that means "암호 있음"): dim and open = off, bright
 // and closed = on. Fixed size (글자 % leaves it; 배율 scales it with the rest). Locked, it passes
@@ -20,6 +24,8 @@
   const tag = document.currentScript;
   const sel = (tag && tag.dataset.bound) || '#root';
   const smallOn = (tag && tag.dataset.small) || '';
+  const bubbleSel = (tag && tag.dataset.bubble) || '';
+  const WORDS = '마우스를 흔들어 해제하세요';
 
   const head = tag && tag.dataset.button && document.querySelector(tag.dataset.button);
   const btn = head ? document.createElement('span') : null;
@@ -98,9 +104,11 @@
     const small = el.classList.contains('small');
     const cover = small && at && at.width >= 1;
     const c = compact();
-    const fill = !small && c;                                 // the big one fills the compact bound
-    el.style.width = cover ? `${at.width}px` : fill ? `${c.r.width}px` : '';    // the small 🔒 covers the ☰ exactly
-    el.style.height = cover ? `${at.height}px` : fill ? `${c.r.height}px` : '';
+    const mini = !small && el.classList.contains('mini');     // data-bubble: the 🔒 alone, filling the bound
+    const fill = !small && !mini && c;                        // the big one fills the compact bound
+    el.style.width = cover ? `${at.width}px` : fill ? `${c.r.width}px` : mini ? `${bx.r - bx.l}px` : '';    // the small 🔒 covers the ☰ exactly
+    el.style.height = cover ? `${at.height}px` : fill ? `${c.r.height}px` : mini ? `${bx.b - bx.t}px` : '';
+    icon.style.fontSize = mini ? `${Math.max(14, Math.min(26, Math.round((bx.b - bx.t) * 0.7)))}px` : '';
     const w = el.offsetWidth;
     const h = el.offsetHeight;
     const vw = document.documentElement.clientWidth;
@@ -110,6 +118,9 @@
     if (cover) {
       x = at.left;
       y = at.top;
+    } else if (mini) {
+      x = bx.l;
+      y = bx.t;
     } else if (fill) {
       x = c.r.left;
       y = c.r.top;
@@ -141,7 +152,14 @@
     el.hidden = kind === 'none';
     el.className = kind === 'unlock' ? `unlock ${wasSmall ? 'small' : 'big'}` : kind;
     el.classList.toggle('compact', !!c);
-    text.textContent = c ? c.e.dataset.lockCompact : '마우스를 흔들어 해제하세요';
+    el.classList.toggle('mini', !!bubbleSel && el.classList.contains('big'));
+    text.textContent = c ? c.e.dataset.lockCompact : WORDS;
+    // data-bubble: the words by the ☰ while shaking (the 🔒 alone over the widget)
+    const bub = bubbleSel && document.querySelector(bubbleSel);
+    if (bub) {
+      if (kind === 'big') bub.textContent = WORDS;
+      bub.hidden = kind !== 'big';
+    }
     document.body.classList.toggle('lock-big', kind === 'big');     // data-lock-fade (lock.css)
     icon.textContent = kind === 'unlock' ? '🔓' : '🔒';
     place();
