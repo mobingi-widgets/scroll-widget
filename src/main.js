@@ -37,6 +37,9 @@ const AS_ADDON = /^mobingi-addon:/.test(app.getName());
 // runs/ (it shares the installed copy's settings; its records are the workspace's). MOBINGI_WIDGET_DATA set: that.
 function widgetData() {
   if (process.env.MOBINGI_WIDGET_DATA) return process.env.MOBINGI_WIDGET_DATA;
+  // an add-on - also linked from this working tree by a 개발 모드 host (user 2026-12-01): that host's add-on data, never
+  // the workspace's runs/ (and never registered: a developer's copy does not write the registry)
+  if (AS_ADDON) return addonHome('data');
   if (DEV) {
     const ws = path.join(ROOT, '..');
     return fs.existsSync(path.join(ws, 'tools', 'mmlib.py')) && fs.existsSync(path.join(ws, 'runs')) ? path.join(ws, 'runs') : path.join(ROOT, 'data');
