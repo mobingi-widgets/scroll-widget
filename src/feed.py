@@ -32,6 +32,10 @@ stdout. It sends commands back as JSON lines on stdin:
                                                      run as administrator, never reached the overlay's window)
     {"cmd": "front"}                                 the end of a drag: the game window back in front (the drag's
                                                      catcher took the focus) -> {"type": "front", "ok": ...}
+    {"cmd": "zorder", "id": n, "hwnds": [...]}      the overlay's windows and the game's as Windows stacks them now
+                                                     (shared/zorder.js, 2026-12-01: only what is out of place is
+                                                     raised - no flicker) -> {"type": "zorder", "id", "order": [hwnd |
+                                                     "game"] top first, "topmost": [hwnd]}. Reads only.
     One order at a time. The snapshot carries the running one ("order") and, per item, what a
     right-click offers (items[].order); "connector" = ok | off (exit 5) | null (not known yet).
 
@@ -895,6 +899,37 @@ def game_to_front():
     emit({"type": "front", "ok": ok})
 
 
+def zorder(cmd):
+    """{"cmd": "zorder"}: those windows and the game's, top first (EnumWindows goes down the z-order), and which of
+    them are always-on-top (WS_EX_TOPMOST)."""
+    order, top = [], []
+    try:
+        import ctypes
+        import ctypes.wintypes as wt
+        user32 = ctypes.windll.user32
+        want = {int(h) for h in cmd.get("hwnds") or [] if str(h).isdigit()}
+        game_h = GAME_HWND[0] or 0
+        get_ex = getattr(user32, "GetWindowLongPtrW", user32.GetWindowLongW)
+        get_ex.restype = ctypes.c_ssize_t
+        get_ex.argtypes = [wt.HWND, ctypes.c_int]
+
+        @ctypes.WINFUNCTYPE(wt.BOOL, wt.HWND, wt.LPARAM)
+        def each(h, _l):
+            v = h or 0
+            if v in want:
+                order.append(str(v))
+                if get_ex(h, -20) & 0x8:
+                    top.append(str(v))
+            elif game_h and v == game_h:
+                order.append("game")
+            return True
+
+        user32.EnumWindows(each, 0)
+    except (OSError, AttributeError, ValueError):
+        pass
+    emit({"type": "zorder", "id": cmd.get("id"), "order": order, "topmost": top})
+
+
 def watch_game_window(owner_pid, period=0.25):
     """Report where the game's client area is and whether it is in front, so
     the overlay can sit on it. Physical pixels (per-monitor DPI aware);
@@ -1028,6 +1063,9 @@ def stdin_reader():
             continue
         if isinstance(cmd, dict) and cmd.get("cmd") == "front":    # (the same: at once)
             game_to_front()
+            continue
+        if isinstance(cmd, dict) and cmd.get("cmd") == "zorder":   # (the same: at once - the 2 s raise waits on it)
+            zorder(cmd)
             continue
         COMMANDS.put(cmd)
     COMMANDS.put({"cmd": "quit"})   # the window went away

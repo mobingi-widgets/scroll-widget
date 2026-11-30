@@ -68,6 +68,10 @@ function registerData() {
 const addonHome = (sub) => { const d = path.join(app.getPath('userData'), sub); try { fs.mkdirSync(d, { recursive: true }); } catch { /* read-only: none */ } return d; };
 const ASSETS = path.join(ROOT, 'assets');
 const dockLib = require('./shared/dock');
+// the 2 s raise, only where the order is wrong (user 2026-12-01: the flicker - shared/zorder.js; feed.py "zorder")
+const zorder = require('./shared/zorder').create({
+  ask: (id, hwnds) => { if (!feed || !feed.stdin || !feed.stdin.writable) return false; toFeed({ cmd: 'zorder', id, hwnds }); return true; },
+});
 const ctxLib = require('./shared/ctxmenu');
 const updater = require('./shared/updater');
 const consent = require('./shared/consent');
@@ -779,6 +783,7 @@ function startFeed() {
       try { obj = JSON.parse(line); } catch { continue; }
       if (obj.type === 'keys') { dragKeys.feed(obj); continue; }      // (during a drag: the button and Esc)
       if (obj.type === 'front') { refocus.done(); continue; }          // (the game put in front after a drag)
+      if (obj.type === 'zorder') { zorder.reply(obj); continue; }       // (the windows' real order: shared/zorder.js)
       if (obj.type === 'gamewin') {
         const wasVisible = gameVisible();
         game = obj;
@@ -1428,7 +1433,7 @@ if (!app.requestSingleInstanceLock()) {
       setTimeout(() => uui.afterStart(), 4000);      // "x.y.z로 업데이트됨" / "되돌렸습니다" once the toasts are up
       if (!fs.existsSync(path.join(ROOT, '.git'))) setTimeout(() => updater.cleanup(stageRoot(), VERSION), 90 * 1000);
     }
-    setInterval(raise, 2000);
+    setInterval(() => zorder.arrange(raise), 2000);          // (only what is out of place moves - no flicker)
     setInterval(pushProblems, 5000);   // notices a stalled feed even when nothing arrives
     setInterval(checkMode, 1000);      // notices the game window staying gone
     setInterval(() => {               // tooltip gone the moment the pointer is off the overlay
