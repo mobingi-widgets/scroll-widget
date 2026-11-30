@@ -2,7 +2,7 @@
 <html lang="ko">
 <head>
 <meta charset="utf-8">
-<meta name="notice-version" content="4">
+<meta name="notice-version" content="5">
 <meta name="notice-marked-from" content="2">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'sha256-6CcDgtFo8usCb7bPD7g0/LDl+9aaWHdNOQrEYw5W7tY='">
 <title>주간 납품 위젯 — 이용 안내</title>
@@ -77,22 +77,25 @@
     <li>게임 설정에서 "MM AI 에이전트 활성화"가 켜져 있어야 동작합니다. 게임 파일·게임 통신·게임 메모리에는 <b>손대지 않습니다</b>.</li>
     <li>Windows에 "마비노기 모바일" <b>창의 위치·크기·앞에 있는지만</b> 물어봐 오버레이를 그 위에 맞춥니다 (읽기만).</li>
     <li>키보드 입력을 가져가지 않습니다(캐릭터 이름을 붙일 때만 잠깐). 버튼·배지 밖 클릭은 게임으로 그대로 갑니다.</li>
+    <li data-since="5">프로그램 폴더의 <code>runtime\python\</code>에 든 Python(python.org 3.12.10)으로 실행합니다 — 따로 설치하지 않아도 됩니다.</li>
   </ul>
 
   <h2>수집·저장하는 정보</h2>
   <ul>
     <li><b>외부로 보내지 않습니다.</b> 사용 통계·광고·추적이 없습니다.</li>
-    <li>이 PC의 데이터 폴더(기본: 프로그램 폴더의 <code>data\</code>)에만 남는 것:
+    <li data-since="5">이 PC의 앱 데이터 폴더(<code>%APPDATA%\mobingi-scroll-widget\data\</code>, 모빙기 애드온으로 켜면 <code>%APPDATA%\mobingi-addon\addon-data\scroll-widget\data\</code>)에만 남는 것:
       <ul>
         <li>캐릭터별 이번 주 기록(스크롤 구매·사용·보고), 보유 재료 요약, 생활 스킬 경험치, 정령의 날개 일별 증감</li>
         <li>캐릭터는 가방 최대 무게와 직업으로 구분합니다. 이름은 직접 붙인 것만 남습니다.</li>
-        <li>같은 폴더에 다른 도구의 실행 기록(<code>*.jsonl</code>)이 있으면 읽기만 합니다.</li>
+        <li data-since="5">다른 도구가 자기 실행 기록 폴더를 <code>%LOCALAPPDATA%\mobingi\workspace.json</code>에 적어 두었으면, 그 폴더의 실행 기록(<code>*.jsonl</code>)을 읽기만 합니다.</li>
         <li data-since="3">날개 소모 기능으로 제작한 수(이번 주, 캐릭터별 — 장비는 아이템 조회에 보이지 않아 따로 셉니다)</li>
         <li data-since="3">자동으로 체크한 보고의 기록(되돌리기용 — 손 보정 기록 <code>widget_edits.jsonl</code>과 같은 곳)</li>
       </ul>
     </li>
-    <li data-since="4">화면 설정(위치·투명도·알림·이 안내와 날개 소모 기능에 동의한 시각) — <code>%APPDATA%\mobingi-scroll-widget\</code></li>
-    <li data-since="3">앱 로그(오류의 자세한 내용 · 하루 한 파일 · 30일 지나면 지움 · Windows 사용자 이름은 가림) — <code>%APPDATA%\mobingi-scroll-widget\logs\</code></li>
+    <li data-since="5">켤 때 데이터 폴더 위치·판·켠 시각을 <code>%LOCALAPPDATA%\mobingi\scroll-widget.json</code>에 적어 둡니다 — 에이전트 도구가 기록 위치를 찾는 데 씁니다.</li>
+    <li data-since="5">1.13 이하에서 올라오면 처음 켤 때 옛 데이터 폴더의 위젯 기록을 새 자리로 옮기고, 원본은 그 폴더의 <code>_moved-to-widget-&lt;날짜&gt;\</code>에 남깁니다.</li>
+    <li data-since="5">화면 설정(위치·투명도·알림·이 안내와 날개 소모 기능에 동의한 시각) — <code>%APPDATA%\mobingi-scroll-widget\</code> (모빙기 애드온으로 켜면 <code>%APPDATA%\mobingi-addon\addon-data\scroll-widget\</code>)</li>
+    <li data-since="5">앱 로그(오류의 자세한 내용 · 하루 한 파일 · 30일 지나면 지움 · Windows 사용자 이름은 가림) — <code>%APPDATA%\mobingi-scroll-widget\logs\</code> (모빙기 애드온으로 켜면 <code>%APPDATA%\mobingi-addon\addon-data\scroll-widget\logs\</code>)</li>
     <li data-since="2">☰ → <b>부팅 시 자동 실행</b>을 켰을 때만 현재 사용자의 Windows 시작 항목 하나 — <code>HKCU\Software\Microsoft\Windows\CurrentVersion\Run</code>의 <code>mobingi-scroll-widget</code>. 처음엔 꺼져 있습니다.</li>
   </ul>
 
@@ -111,11 +114,11 @@
 
   <h2>그만 쓰려면</h2>
   <ul>
-    <li data-since="4">먼저 ☰ → <b>부팅 시 자동 실행</b>을 끄고(또는 Windows 설정 → 시작 앱에서 지우고), ☰ → 종료로 끈 뒤 프로그램 폴더와 위의 <code>%APPDATA%\mobingi-scroll-widget\</code> 폴더를 지우면 남는 것이 없습니다(데이터 폴더를 따로 정했다면 그곳도).</li>
+    <li data-since="5">먼저 ☰ → <b>부팅 시 자동 실행</b>을 끄고(또는 Windows 설정 → 시작 앱에서 지우고), ☰ → 종료로 끈 뒤 프로그램 폴더와 위의 <code>%APPDATA%\mobingi-scroll-widget\</code> 폴더, <code>%LOCALAPPDATA%\mobingi\scroll-widget.json</code>을 지우면 남는 것이 없습니다. 모빙기 애드온으로 썼다면 그 애드온의 ⚙ → 삭제에서 데이터도 지우기.</li>
   </ul>
 </main>
 <footer>
-  <span class="ver">이용 안내 4판 · 2026-11-30</span>
+  <span class="ver">이용 안내 5판 · 2026-11-30</span>
   <span id="buttons"></span>
 </footer>
 <script src="notice.js"></script>

@@ -17,7 +17,7 @@ const { PKG, SRC, SHARED, out: OUTDIR } = require('../lib/env');
 const t = require('../lib/check')();
 const out = OUTDIR('notice');
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
-const EXPECT = { 'mangho-scanner': 7, 'mobingi-scroll-widget': 4 };     // this release's editions (widget 4 · scanner 7: no overlay registry any more, user 2026-11-30)
+const EXPECT = { 'mangho-scanner': 7, 'mobingi-scroll-widget': 5 };     // this release's editions (widget 5: the records in the app's data, the bundled Python - 2026-12-01 · scanner 7)
 
 const HTML = fs.readFileSync(path.join(SRC, 'notice.html'), 'utf8');
 const metaOf = (html, n) => Number((html.match(new RegExp(`<meta\\s+name="${n}"\\s+content="(\\d+)"`)) || [])[1] || 0);

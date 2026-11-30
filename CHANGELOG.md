@@ -5,6 +5,7 @@
 - **위치 — 가장자리에 붙인 채 여백 조절** — 위·아래·왼쪽·오른쪽 가장자리에 붙인 채 끌면 여백(끄는 동안 px 표시)과 가장자리를 따라 위치가 바뀝니다. 가운데 선을 넘기면 반대편에, 가장자리 끝을 지나 밀면 옆 가장자리에 붙습니다.
 - **잠금 때 작게는 가운데로** — 위·아래에 붙었거나 붙지 않은 오버레이는 가운데를 기준으로 줄어듭니다. 왼쪽·오른쪽에 붙었으면 지금처럼 그쪽으로. 업데이트해도 자리는 그대로입니다.
 - **Python을 따로 설치하지 않아도 됩니다** — 배포본에 python.org의 내장용 Python 3.12.10이 `runtime\python\`으로 들어 있고, 위젯이 설치한 Python보다 그것을 먼저 씁니다(`MOBINGI_PYTHON`을 주면 그것). 라이선스는 같은 폴더의 LICENSE.txt.
+- **이용 안내 5판** — 기록 위치(앱 데이터 · 등록 파일 · 옛 기록 옮기기), 내장 Python, 지우는 법.
 - **기록은 앱 데이터 안에** — 설치본은 `%APPDATA%\mobingi-scroll-widget\data\`, 모빙기 애드온으로 켜면 `%APPDATA%\mobingi-addon\addon-data\scroll-widget\data\`(생활 스킬 그림은 옆의 `icons\`). 앱 데이터를 지우면 기록도 같이 지워집니다.
   - 처음 켜질 때 옛 자리(`data-dir.txt`가 가리키던 폴더 또는 프로그램 폴더의 `data\`)에서 위젯 파일 7개만 옮깁니다. 원본은 `_moved-to-widget-<날짜>\`에 남고, `data-dir.txt`는 `.old`(더는 쓰지 않음).
   - 켜질 때 자기 자리를 `%LOCALAPPDATA%\mobingi\scroll-widget.json`에 적어 둡니다 — 에이전트는 `widget.py where`로 받음. 다른 도구의 실행 기록(`<날짜>.jsonl` · `loot_*.jsonl`)은 그 도구가 적어 둔 자리에서 읽기만.
