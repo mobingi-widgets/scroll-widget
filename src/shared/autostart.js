@@ -16,6 +16,10 @@
 //   (시작 앱) is not a failure. A failed 네 leaves the setting at 아니오, so the menu shows the truth and no start
 //   retries it silently; onFail says it (the bubble under the ☰). A start whose 네 no longer sticks does the same,
 //   once. Reinstalling elsewhere would not help, so FAIL does not suggest it.
+// - Inside 모빙기 애드온 (an add-on - user 2026-12-01): the host starts with Windows or not, the add-ons with it; an
+//   add-on has no login item of its own. The host says so through login.get (its scoped app: viaHost, openAtLogin =
+//   the host's own setting): the button is greyed - dim green while the host starts with Windows - its tip says the
+//   host's setting is followed; sync() and set() write nothing, change no setting and say nothing.
 // create({ name, installed(), exe(), args() (more arguments before FLAG, e.g. the app folder - bare), want(),
 //   save(on), onFail(kind: 'add' | 'remove', text), login: { get(opts), set(opts) } (app.getLoginItemSettings /
 //   setLoginItemSettings; a stand-in in tests - never the real registry) }) -> { sync(), set(on), state(), button() }
@@ -45,6 +49,11 @@ function plainArgs(list) {
   return out;
 }
 // what the bubble says when a write did not stick (two short lines)
+// the tip inside 모빙기 애드온 (user's words, 2026-12-01)
+const HOST_TIP = {
+  on: '모빙기 애드온 통합 설정을 따릅니다.\n모빙기 애드온이 자동으로 켜지도록 설정되어 있습니다.',
+  off: '모빙기 애드온 통합 설정을 따릅니다.\n모빙기 애드온이 자동으로 켜지지 않도록 설정되어 있습니다.',
+};
 const FAIL = {
   add: '시작 프로그램에 등록하지 못했습니다\n보안 프로그램이나 PC 정책이 막았을 수 있습니다',
   remove: '시작 프로그램에서 지우지 못했습니다\n보안 프로그램이나 PC 정책이 막았을 수 있습니다',
@@ -72,8 +81,15 @@ function create(o) {
     return on ? !!it && sameArgs(it.args, seen()) : !it;
   };
   const fail = (kind) => { if (o.onFail) o.onFail(kind, FAIL[kind]); };
+  // run inside 모빙기 애드온: { on } - the host's setting (its scoped app's login items say viaHost); else null
+  function host() {
+    let s;
+    try { s = o.login.get(opts()); } catch { return null; }
+    return s && s.viaHost ? { on: !!s.openAtLogin } : null;
+  }
   // at start: the entry as the setting says, at this exe's path; a Windows "off" is kept
   function sync() {
+    if (host()) return 'host';           // (the host's business: nothing written, the setting untouched, nothing said)
     if (!o.installed()) return 'source';
     const it = item();
     if (o.want()) {
@@ -93,6 +109,7 @@ function create(o) {
   // the user's click: on also turns back on an entry Windows had turned off. -> did it stick? (the ☰ menu
   // closes on a failure, so the bubble under it shows)
   function set(on) {
+    if (host()) return true;              // (greyed in the menu; the tray's line too - nothing to do)
     o.save(!!on);
     if (!o.installed()) return true;
     if (write(!!on, true)) return true;
@@ -100,8 +117,11 @@ function create(o) {
     fail(on ? 'add' : 'remove');
     return false;
   }
-  // 'on' | 'off' | 'windows-off' (on here, turned off in Windows) | 'source' (not an installed copy)
+  // 'on' | 'off' | 'windows-off' (on here, turned off in Windows) | 'source' (not an installed copy) |
+  // 'host-on' | 'host-off' (inside 모빙기 애드온: the host's setting)
   function state() {
+    const h = host();
+    if (h) return h.on ? 'host-on' : 'host-off';
     if (!o.installed()) return 'source';
     const it = item();
     if (!it) return 'off';
@@ -110,6 +130,10 @@ function create(o) {
   // the ☰ icon bar's button (the tray gets it through ctxmenu.toNative: a 네 / 아니오 submenu)
   function button() {
     const s = state();
+    // inside 모빙기 애드온: greyed, dim green while the host starts with Windows; the tip says whose setting it is
+    if (s === 'host-on' || s === 'host-off') {
+      return { id: 'autostart', icon: 'boot', label: '부팅 시 자동 실행', tip: HOST_TIP[s === 'host-on' ? 'on' : 'off'], disabled: true, on: s === 'host-on' };
+    }
     const on = s === 'on';
     const tip = s === 'source' ? '부팅 시 자동 실행 · 설치한 앱에서만'
       : s === 'windows-off' ? '부팅 시 자동 실행: Windows 설정에서 꺼짐 · 누르면 다시 켬'
@@ -122,4 +146,4 @@ function create(o) {
   return { sync, set, state, button };
 }
 
-module.exports = { create, FLAG, quiet, FAIL, plainArgs };
+module.exports = { create, FLAG, quiet, FAIL, HOST_TIP, plainArgs };
