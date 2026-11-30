@@ -30,6 +30,8 @@ stdout. It sends commands back as JSON lines on stdin:
                                                      ({"type": "keys", "lb", "esc"}) every 50 ms on a change, twice a
                                                      second anyway, until off (2026-12-01 - a release over the game,
                                                      run as administrator, never reached the overlay's window)
+    {"cmd": "front"}                                 the end of a drag: the game window back in front (the drag's
+                                                     catcher took the focus) -> {"type": "front", "ok": ...}
     One order at a time. The snapshot carries the running one ("order") and, per item, what a
     right-click offers (items[].order); "connector" = ok | off (exit 5) | null (not known yet).
 
@@ -876,6 +878,20 @@ GAME = {"found": None, "minimized": False}     # the game window as watch_game_w
 
 
 KEYS_WATCH = threading.Event()     # set while the overlay drags something (stdin {"cmd": "keys", "on": true})
+GAME_HWND = [None]                 # the game's window as watch_game_window last found it (for {"cmd": "front"})
+
+
+def game_to_front():
+    """The game window in front again (the end of a drag - the overlay's catcher had the focus). Windows lets a
+    process the foreground program started do it."""
+    ok = False
+    try:
+        import ctypes
+        h = GAME_HWND[0]
+        ok = bool(h) and bool(ctypes.windll.user32.SetForegroundWindow(h))
+    except (OSError, AttributeError):
+        ok = False
+    emit({"type": "front", "ok": ok})
 
 
 def watch_game_window(owner_pid, period=0.25):
@@ -929,6 +945,7 @@ def watch_game_window(owner_pid, period=0.25):
         if not hwnd[0] or not user32.IsWindow(hwnd[0]):
             hwnd[0] = find()
         h = hwnd[0]
+        GAME_HWND[0] = h
         if h:
             rc = wt.RECT()
             user32.GetClientRect(h, ctypes.byref(rc))
@@ -1007,6 +1024,9 @@ def stdin_reader():
             continue
         if isinstance(cmd, dict) and cmd.get("cmd") == "keys":     # at once, not behind a game call in the queue
             (KEYS_WATCH.set if cmd.get("on") else KEYS_WATCH.clear)()
+            continue
+        if isinstance(cmd, dict) and cmd.get("cmd") == "front":    # (the same: at once)
+            game_to_front()
             continue
         COMMANDS.put(cmd)
     COMMANDS.put({"cmd": "quit"})   # the window went away

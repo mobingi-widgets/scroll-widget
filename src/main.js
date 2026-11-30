@@ -106,6 +106,11 @@ let game = { found: false };     // latest gamewin report from feed.py
 // the left button and Esc during a drag (user 2026-12-01: a release over the game never reached the overlay) -
 // feed.py reads them while asked ({"cmd": "keys", "on": ...})
 const dragKeys = require('./shared/dragkeys').create({ send: (on) => toFeed({ cmd: 'keys', on }) });
+// the game back in front after a drag (the catcher took the focus) - feed.py {"cmd": "front"}
+const refocus = require('./shared/dragkeys').refocus({
+  front: () => game && game.front === 'game',
+  ask: () => { if (!feed || !feed.stdin.writable) return false; toFeed({ cmd: 'front' }); return true; },
+});
 let height = 300;
 let interactive = false;         // the window is taking clicks right now (hitpoll.js decides)
 let hits = null;                 // hitpoll.js
@@ -728,6 +733,7 @@ function startFeed() {
       let obj;
       try { obj = JSON.parse(line); } catch { continue; }
       if (obj.type === 'keys') { dragKeys.feed(obj); continue; }      // (during a drag: the button and Esc)
+      if (obj.type === 'front') { refocus.done(); continue; }          // (the game put in front after a drag)
       if (obj.type === 'gamewin') {
         const wasVisible = gameVisible();
         game = obj;
@@ -1349,7 +1355,7 @@ if (!app.requestSingleInstanceLock()) {
       gameRect: gameRectDip, appMode: () => appMode, valign: () => cfg.valign, dock: () => cfg.dock,
       cursor: () => screen.getCursorScreenPoint(),
       onState: (s) => toPage({ type: 'movemode', ...s }),
-      onDrop, keys: dragKeys, onCancel: afterCancel,     // (a release over the game; Esc - user 2026-12-01)
+      onDrop, keys: dragKeys, onCancel: afterCancel, refocus,     // (a release over the game; Esc - user 2026-12-01)
     });
     if (DEMO) { setTimeout(demoShots, 1500); return; }
     if (FAKE_GAME) {

@@ -34,6 +34,10 @@
 // release lands on it and ends the drag; a press on it drops too; it takes the focus for the drag only, so Esc
 // cancels. It is destroyed when the drag ends or is cancelled (never left up: a see-through window that takes the
 // mouse would eat the game's clicks - the 1.5.0 menu wall), and after CATCHER_MAX_MS at the latest.
+// The focus back (opts.refocus { start(), back() -> Promise }): the program notes at the start whether the game was in
+// front, and at the end - the catcher still holding the focus, passing the mouse already - asks its tracker to put
+// the game in front again (Windows lets a process the foreground program started do that); the catcher goes when
+// that is done, REFOCUS_MS at the most.
 //
 // The position (user 2026-12-01): the overlay is docked on ONE edge of the game window - dock 'top' | 'bottom' |
 // 'left' | 'right', m = its margin from that edge (DIP) - or on none (dock null, "자유": a first place, an old
@@ -59,6 +63,7 @@ const SNAP = 20;          // DIP: this close to a snap line -> on it
 const GAP = 8;            // DIP: a snapped edge keeps this gap
 const GRID = 4;           // DIP: free placement grid
 const CATCHER_MAX_MS = 60000;   // a catcher left up this long (it never should be): the drag ends, the catcher goes
+const REFOCUS_MS = 300;   // the catcher waits this long at most for the game to be put in front again
 const STILL_MS = 10000;   // no word of the button and no movement this long: the drag is dropped where it is
 const KEYS_FRESH_MS = 1500;   // a key report older than this is no word (the tracker reports twice a second anyway)
 
@@ -116,7 +121,8 @@ function create(opts) {
   // opts: { win, name, title, gameRect() -> DIP rect | null, appMode() -> bool, valign() -> the
   //         side the content sticks to now, onState(state) (to the page), onDrop(result),
   //         cursor() (optional, tests), keys (dragkeys.js - the button / Esc during a drag; optional),
-  //         onCancel() (after Esc put it back where it was: the program puts itself right; optional) }
+  //         onCancel() (after Esc put it back where it was: the program puts itself right; optional),
+  //         refocus { start(), back() -> Promise } (the game in front again after a drag; optional) }
   const { win, name, title } = opts;
   // the shared registry of before (until 2026-11-30): this program's own old entry goes, once; the folder stays
   // (another program's may still be there - an old one ignores entries older than 15 s anyway)
@@ -350,6 +356,7 @@ function create(opts) {
   }
   function openCatcher(at, up, esc) {
     closeCatcher();
+    if (opts.refocus) { try { opts.refocus.start(); } catch { /* the program's */ } }
     const scr = electron.screen;
     if (!ipc || !scr) return;                 // (no Electron screen / ipc: the tests' stand-ins)
     let area;
@@ -380,10 +387,14 @@ function create(opts) {
     onCatch = null;
     const c = catcher;
     catcher = null;
-    if (c && !c.isDestroyed()) {
-      try { c.setIgnoreMouseEvents(true); } catch { /* going anyway */ }
-      try { c.destroy(); } catch { /* gone */ }
-    }
+    if (!c || c.isDestroyed()) return;
+    try { c.setIgnoreMouseEvents(true); } catch { /* going anyway */ }     // (clicks pass from now on)
+    const gone = () => { try { if (!c.isDestroyed()) c.destroy(); } catch { /* gone */ } };
+    if (!opts.refocus) { gone(); return; }
+    // the game back in front while this still has the focus, then it goes
+    let asked;
+    try { asked = opts.refocus.back(); } catch { asked = null; }
+    Promise.race([Promise.resolve(asked), new Promise((r) => setTimeout(r, REFOCUS_MS))]).then(gone, gone);
   }
 
   function createGuide() {

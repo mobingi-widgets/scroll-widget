@@ -130,6 +130,30 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
     check('height bar: Esc -> the height it had, as a click (nothing to save)', height[0] === 200 && height[1] === true && height[2] === false && !dk.heightActive(), height);
     check('"keys on" / "keys off" in pairs, off at the end', sent.filter((x) => x === 'keys on').length === sent.filter((x) => x === 'keys off').length && sent[sent.length - 1] === 'keys off', sent);
     check('the guide says Esc 취소', /Esc 취소/.test(fs.readFileSync(file('dock.js'), 'utf8')));
+
+    // 6) the game back in front after a drag (refocus): asked only if the game was in front at the start
+    let front = false;
+    let asked = 0;
+    let canAsk = true;
+    const rf = K.refocus({ front: () => front, ask: () => { asked += 1; return canAsk; } });
+    rf.start();
+    let settled = false;
+    await rf.back().then(() => { settled = true; });
+    check('refocus: the game was not in front -> nothing asked, settled at once', settled && asked === 0);
+    front = true;
+    rf.start();
+    settled = false;
+    const p = rf.back().then(() => { settled = true; });
+    await wait(20);
+    check('...it was -> "front" asked of the tracker, waiting for its answer', asked === 1 && !settled);
+    rf.done();
+    await p;
+    check('...the answer settles it', settled);
+    canAsk = false;
+    rf.start();
+    settled = false;
+    await rf.back().then(() => { settled = true; });
+    check('...the tracker gone (cannot ask): settled at once, no waiting', settled && asked === 2);
   } catch (e) {
     suite.fail('exception', e);
   }

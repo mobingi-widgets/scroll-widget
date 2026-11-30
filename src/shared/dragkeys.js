@@ -29,4 +29,25 @@ function create({ send, now = Date.now }) {
   };
 }
 
-module.exports = { create };
+// The game in front again after a drag (dock.js opts.refocus - the drag's catcher took the focus). front() -> was the
+// game in front (asked at the start); ask() -> tell the tracker "front" (false: it cannot); the tracker's answer
+// comes back through done(). back() -> a Promise, settled on that answer (dock.js gives up after a moment anyway).
+function refocus({ front, ask }) {
+  let was = false;
+  let pending = null;
+  return {
+    start() { try { was = !!front(); } catch { was = false; } },
+    back() {
+      if (!was) return Promise.resolve();
+      return new Promise((res) => {
+        pending = res;
+        let sent = false;
+        try { sent = !!ask(); } catch { sent = false; }
+        if (!sent) { pending = null; res(); }
+      });
+    },
+    done() { const p = pending; pending = null; if (p) p(); },
+  };
+}
+
+module.exports = { create, refocus };
