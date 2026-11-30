@@ -175,10 +175,10 @@ def ingredients(entry):
 
 
 def read_events(limit=400):
-    """Today's run log (<data>/<YYYY-MM-DD>.jsonl), if whatever drives the game
+    """Today's run log (<runs>/<YYYY-MM-DD>.jsonl - paths.runs_dir), if whatever drives the game
     writes one - the mobingi workspace does. Missing = nothing ran."""
     try:
-        with open(paths.data(time.strftime("%Y-%m-%d") + ".jsonl"), encoding="utf-8") as fh:
+        with open(paths.runs(time.strftime("%Y-%m-%d") + ".jsonl"), encoding="utf-8") as fh:
             lines = fh.readlines()[-limit:]
     except OSError:
         return []

@@ -259,9 +259,18 @@
 
 ## 데이터
 
-개인 데이터는 프로그램 폴더 밖(또는 `data/`)에 둡니다 — `src/paths.py` 참고. 이 폴더를 그대로 남에게 줘도 됩니다.
-찾는 순서: 환경 변수 `MOBINGI_WIDGET_DATA` → `%APPDATA%\mobingi-scroll-widget\data-dir.txt`에 적힌 폴더(한 줄; 설치본이 다른 곳의
-기록을 계속 쓰게 할 때 — 업데이트해도 유지) → 작업 공간 안이면 `runs/` → 프로그램 폴더의 `data/`.
+기록은 **앱 데이터 안**에 둡니다(1.14.0~) — 앱 데이터를 지우면 기록도 같이 지워집니다. 프로그램 폴더는 그대로 남에게 줘도 됩니다.
+
+- 설치본: `%APPDATA%\mobingi-scroll-widget\data\`
+- 모빙기 애드온: `%APPDATA%\mobingi-addon\addon-data\scroll-widget\data\` (생활 스킬 그림은 옆의 `icons\`)
+- 개발 사본(git): 작업 공간의 `runs\`. 환경 변수 `MOBINGI_WIDGET_DATA`를 주면 그곳.
+- 켜질 때 그 자리를 `%LOCALAPPDATA%\mobingi\scroll-widget.json`에 적어 둡니다(데이터 위치·판·켠 시각). 에이전트는
+  `python src/widget.py where`로 위치를 받습니다(꺼져 있어도 마지막 위치).
+- 다른 도구의 실행 기록(`<날짜>.jsonl` · `loot_*.jsonl`)은 읽기만 합니다 — 작업 공간이 `%LOCALAPPDATA%\mobingi\workspace.json`에 적은
+  `runs\`에서.
+- 1.13 이하에서 올라올 때: 처음 켜질 때 옛 자리(`data-dir.txt`가 가리키던 폴더 또는 프로그램 폴더의 `data\`)에서 아래 위젯 파일만
+  새 자리로 옮깁니다. 원본은 그 폴더의 `_moved-to-widget-<날짜>\`에 남고, `data-dir.txt`는 `.old`가 됩니다(이제 쓰지 않음).
+  손으로 옮기려면 `python scripts/migrate_data.py --from <옛 폴더> --to <새 data 폴더> [--yes]`.
 
 | 파일 | 내용 |
 |---|---|
@@ -272,6 +281,7 @@
 | `scrolls_crafted.json` | 이번 주 캐릭터별 제작 수 `{"week", "chars": {키: {품목: n}}}` — 날개 소모 기능(제작)과 작업 공간의 `scrolls --craft`가 같이 씀(`weekly_scrolls.crafted_load` / `crafted_add`). 주가 바뀌면 빈 것으로 읽음 |
 | `widget_edits.jsonl` | 에이전트가 손으로 고친 기록 (undo용) |
 | `widget_notify.jsonl` | 알림 대기열 |
+| `char_timeline.jsonl` | 언제 어느 캐릭터로 접속했는지 (기록 탭의 이름) |
 | `driver.json` | 지금 캐릭터를 움직이는 쪽 `{by, what, kind, item, pid, since, beat}` — 위젯 지시 또는 작업 공간 에이전트의 태스크(`src/driver.py`), 30초마다 갱신 · 2분 넘게 멈추면 무시, 끝나면 지움 |
 | `char_timeline.jsonl` | 언제 어느 캐릭터가 접속해 있었는지 `{t, key}` — 바뀔 때 · 10분마다 · 멈출 때 한 줄, 30일 보관. 기록 탭의 캐릭터 이름이 여기서 나옴(이름은 안 적음) |
 | `<날짜>.jsonl` | (있으면 읽기만) 작업 공간 도구의 실행 기록 — 기록 탭 |
@@ -331,7 +341,7 @@ python src/widget.py undo                # 마지막 손 보정 되돌리기
 - git으로 받은 폴더(개발 사본 — `.git` 폴더나 worktree의 `.git` 파일)는 업데이트를 아예 하지 않습니다.
   - 확인하지 않고, 설치도 거부하며(교체 스크립트도 다시 거부), 설치본과 같이 쓰는 설정(`베타` · 건너뛰기 · `자동`)도 바꾸지 않습니다.
   - ☰ 업데이트 줄에는 **개발 버전입니다**가 흐리게 나옵니다.
-- 앱 안 업데이트가 안 되는 옛 판(1.4.1 이하)은 ☰ → 종료 후 `full.zip`을 같은 폴더에 덮어 풉니다. 기록(`data/`)은 그대로 남습니다.
+- 앱 안 업데이트가 안 되는 옛 판(1.4.1 이하)은 ☰ → 종료 후 `full.zip`을 같은 폴더에 덮어 풉니다. 기록은 그대로 남습니다(처음 켤 때 앱 데이터로 옮김).
 
 ## 버전
 

@@ -84,7 +84,7 @@ from game import MMError, GameError, call, rows, ingredients, WING, PAID_COMMAND
 VERSION = "1.4.5"
 PRIVATE = paths.data("weekly_scrolls_widget.json")   # this widget's own bookkeeping (EXP per skill)
 NOTIFY = paths.data("widget_notify.jsonl")           # widget.py notify (appended queue)
-RUNS = paths.data_dir()
+RUNS = paths.data_dir()            # (this widget's own files; other tools' run logs: paths.runs_dir())
 
 # polling, in seconds - kept low on purpose (about 8 game calls a minute): the game is not
 # ours to load, and nothing here changes faster than this matters
@@ -300,7 +300,7 @@ class WingsTracker:
 
     Balances are per character and only the logged-in one can be read (every 60 s).
     Between two reads of the same character: a rise is 획득, a fall is spending,
-    split into 에이전트 (paid commands in <data>/<date>.jsonl that finished in that
+    split into 에이전트 (paid commands in <runs>/<date>.jsonl that finished in that
     window - capped at the real fall, since the nominal 5 per call is not always what
     is charged) and 게임 내 (the rest: travel speed-ups etc.). A change while the
     character was not being watched is 부재 중. A rise and a fall inside one
@@ -663,19 +663,20 @@ def store_view(record, key, recipes, stock, account, places):
 
 
 def loot_summary(record, recipes, stock, Q, target):
-    """Per-run yields the user logs by hand (<data>/loot_<item>.jsonl from a separate loot logger, if any)
+    """Per-run yields the user logs by hand (<runs>/loot_<item>.jsonl from a separate loot logger, if any)
     against what this week's delivery quests still need of that item -
     e.g. 협곡의 마나석 for 마법 유탄 부품. Need counts every character up to
     chars_target, less what is already crafted (consumable products are shared)."""
     out = []
     try:
-        files = sorted(f for f in os.listdir(RUNS) if f.startswith("loot_") and f.endswith(".jsonl"))
+        loot_dir = paths.runs_dir()
+        files = sorted(f for f in os.listdir(loot_dir) if f.startswith("loot_") and f.endswith(".jsonl"))
     except OSError:
         return out
     goals = record.get("goals", {})
     for fn in files:
         try:
-            with open(os.path.join(RUNS, fn), encoding="utf-8") as fh:
+            with open(os.path.join(loot_dir, fn), encoding="utf-8") as fh:
                 runs = [json.loads(line) for line in fh if line.strip()]
         except (OSError, json.JSONDecodeError):
             continue
@@ -1284,8 +1285,36 @@ def order_state():
     return dict(o.state) if o is not None else None
 
 
+def adopt():
+    """1.14.0, once (user 2026-12-01): the records into the app's own data - from where 1.13 and before kept them (the
+    folder data-dir.txt pointed at, or the program's data/). main.js passes the candidates (MOBINGI_WIDGET_OLD: {sources,
+    pointer}) only for an installed copy; told to the app log."""
+    try:
+        old = json.loads(os.environ.get("MOBINGI_WIDGET_OLD") or "null")
+    except ValueError:
+        old = None
+    if not isinstance(old, dict):
+        return
+    sources = [s for s in old.get("sources") or [] if isinstance(s, str)]
+    pointer = old.get("pointer") if isinstance(old.get("pointer"), str) else None
+    if pointer:
+        try:
+            with open(pointer, encoding="utf-8-sig") as fh:
+                sources.insert(0, fh.readline().strip())
+        except OSError:
+            pointer = None
+    try:
+        r = paths.adopt_old(paths.data_dir(), sources, pointer=pointer)
+    except OSError as e:
+        emit({"type": "adopted", "ok": False, "why": str(e)})
+        return
+    if r:
+        emit({"type": "adopted", "ok": True, "from": r["from"], "to": r["to"], "files": r["files"], "kept": r["kept"], "pointer": r["pointer"]})
+
+
 def main():
     game.use_utf8_stdout()
+    adopt()                              # (before the record is read)
     threading.Thread(target=stdin_reader, daemon=True).start()
     owner = int(sys.argv[sys.argv.index("--owner-pid") + 1]) if "--owner-pid" in sys.argv else 0
     if os.name == "nt":

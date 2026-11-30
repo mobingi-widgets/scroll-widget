@@ -17,7 +17,8 @@ can both win, which the beat-age rule then settles within a beat (good enough fo
     driver.release("agent:grind")
     driver.holder()  -> the live flag or None
 
-Data only - no game calls. The path follows paths.py (MOBINGI_WIDGET_DATA, the pointer, the workspace's runs/)."""
+Data only - no game calls. The path follows paths.py data_dir (MOBINGI_WIDGET_DATA, the app's registered folder, the
+workspace's runs/)."""
 from __future__ import annotations
 
 import json

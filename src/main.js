@@ -31,6 +31,40 @@ const PYTHON = process.env.MOBINGI_PYTHON || (fs.existsSync(BUNDLED_PY) ? BUNDLE
 // the glyphs (icons/) - in its own data (the host's addon-data/scroll-widget): each version is a fresh folder there,
 // so the ones beside the program would be left behind by an update
 const AS_ADDON = /^mobingi-addon:/.test(app.getName());
+// The records (user 2026-12-01: "앱 데이터 삭제 시 runs 도 지워지도록 ... 에이전트가 이 앱에 질의 시 runs 경로를 알려주면"):
+// in the app's own data - <userData>/data (an add-on: the host's addon-data/scroll-widget/data; installed: %APPDATA%\
+// mobingi-scroll-widget\data) - passed to the feed as MOBINGI_WIDGET_DATA; the developer's copy keeps the workspace's
+// runs/ (it shares the installed copy's settings; its records are the workspace's). MOBINGI_WIDGET_DATA set: that.
+function widgetData() {
+  if (process.env.MOBINGI_WIDGET_DATA) return process.env.MOBINGI_WIDGET_DATA;
+  if (DEV) {
+    const ws = path.join(ROOT, '..');
+    return fs.existsSync(path.join(ws, 'tools', 'mmlib.py')) && fs.existsSync(path.join(ws, 'runs')) ? path.join(ws, 'runs') : path.join(ROOT, 'data');
+  }
+  return addonHome('data');
+}
+// where 1.13 and before kept them (an installed copy only, once - feed.py adopt): the folder its data-dir.txt (in its
+// settings folder) pointed at, else the program's data/
+const adoptFrom = () => (DEV || DEMO || AS_ADDON || process.env.MOBINGI_WIDGET_DATA ? {}
+  : { MOBINGI_WIDGET_OLD: JSON.stringify({ sources: [path.join(ROOT, 'data')], pointer: path.join(app.getPath('userData'), 'data-dir.txt') }) });
+// The registry an agent asks (python tools/widget.py where): %LOCALAPPDATA%\mobingi\scroll-widget.json - LOCALAPPDATA,
+// which the host does not move (it moves APPDATA) - {v, current, apps: {addon | standalone: {data_dir, version, host,
+// pid, at}}}, current = the one started last. Not from the developer's copy or a demo.
+function registerData() {
+  if (DEV || DEMO) return;
+  const file = process.env.MOBINGI_WIDGET_WHERE || path.join(process.env.LOCALAPPDATA || app.getPath('home'), 'mobingi', 'scroll-widget.json');
+  const kind = AS_ADDON ? 'addon' : 'standalone';
+  let j = null;
+  try { j = JSON.parse(fs.readFileSync(file, 'utf8')); } catch { /* first */ }
+  if (!j || j.v !== 1 || typeof j.apps !== 'object' || !j.apps) j = { v: 1, current: kind, apps: {} };
+  j.current = kind;
+  j.apps[kind] = { data_dir: widgetData(), version: VERSION, host: AS_ADDON ? 'mobingi-addon' : null, pid: process.pid, at: new Date().toISOString() };
+  try {
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(`${file}.tmp`, JSON.stringify(j, null, 1));
+    fs.renameSync(`${file}.tmp`, file);
+  } catch (e) { logLine('warn', '데이터', '데이터 위치를 등록하지 못함', e.message); }
+}
 const addonHome = (sub) => { const d = path.join(app.getPath('userData'), sub); try { fs.mkdirSync(d, { recursive: true }); } catch { /* read-only: none */ } return d; };
 const ASSETS = path.join(ROOT, 'assets');
 const dockLib = require('./shared/dock');
@@ -725,7 +759,7 @@ function startFeed() {
   feed = spawn(PYTHON, ['-u', path.join(__dirname, 'feed.py'), '--owner-pid', String(process.pid)], {
     cwd: ROOT,
     windowsHide: true,
-    env: { ...process.env, PYTHONIOENCODING: 'utf-8', PYTHONUTF8: '1', ...(AS_ADDON ? { MOBINGI_WIDGET_HOME: addonHome('data') } : {}) },
+    env: { ...process.env, PYTHONIOENCODING: 'utf-8', PYTHONUTF8: '1', MOBINGI_WIDGET_DATA: widgetData(), ...adoptFrom() },
   });
   sync.feedDead = false;
   if (autoHidden()) toFeed({ cmd: 'pause' });      // hidden for want of a game (a quiet start, a restarted feed)
@@ -752,6 +786,11 @@ function startFeed() {
         place();
         pushProblems();
         if (!wasVisible && gameVisible() && toast) toast.flush();
+        continue;
+      }
+      if (obj.type === 'adopted') {         // 1.14.0: the old records moved into this app's data, once (feed.py adopt)
+        if (obj.ok) logLine('info', '데이터', `옛 기록 ${obj.files.length}개를 앱 데이터로 옮김`, `${obj.from} → ${obj.to} (원본은 ${obj.kept}${obj.pointer ? ', data-dir.txt → .old' : ''})`);
+        else logLine('warn', '데이터', '옛 기록을 옮기지 못함 — 옛 자리에 그대로', obj.why || '');
         continue;
       }
       if (obj.type === 'notify') {          // widget.py notify -> the toast window
@@ -1382,6 +1421,7 @@ if (!app.requestSingleInstanceLock()) {
       }, 2500);
       return;
     }
+    if (!SHOT) registerData();          // (where the records are, for agents - widget.py where)
     startFeed();
     if (!SHOT) {
       uui.start();

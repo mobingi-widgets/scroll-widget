@@ -1,13 +1,11 @@
-"""runtime/python (user 2026-12-01: "스탠드얼론 파이썬을 다운받아 임베드 형식으로 구동하는게 제일 어디서나 실행하기 안전") and
-the data folder as a 모빙기 애드온 add-on - nothing of the user's:
+"""runtime/python (user 2026-12-01: "스탠드얼론 파이썬을 다운받아 임베드 형식으로 구동하는게 제일 어디서나 실행하기 안전") -
+nothing of the user's (the data folder rules: unit/datahome.test.py):
 - scripts/build_dist.py python_runtime: python.org's embeddable 3.12.10 (pinned sha256; downloaded once into the
   workspace's dist/cache, as a release build does), every official file as it came but python312._pth (ours),
   runtime.json = the official list (files) + what this build replaced (ours) - the release precheck's input
 - that Python, unpacked as a build lays it out (runtime/python beside src/), runs the feed's modules: the ._pth puts
   ../../src on the path, nothing installed needed
-- paths.data_dir order: MOBINGI_WIDGET_DATA > %APPDATA%\\mobingi-scroll-widget\\data-dir.txt > MOBINGI_WIDGET_HOME (an
-  add-on's own data, from main.js) > the program's data/
-No network and no cached zip: the runtime checks are skipped (said so); the paths ones always run.
+No network and no cached zip: skipped (said so).
 """
 import hashlib
 import json
@@ -73,37 +71,14 @@ try:
                 fh.write(data)
         shutil.copytree(os.path.join(W, "src"), os.path.join(app, "src"), ignore=shutil.ignore_patterns("__pycache__"))
         env = {k: v for k, v in os.environ.items() if not k.startswith(("PYTHON", "MOBINGI_"))}
-        env.update(APPDATA=os.path.join(TMP, "appdata"), MOBINGI_WIDGET_HOME=os.path.join(TMP, "home"), PYTHONUTF8="1")
+        env.update(APPDATA=os.path.join(TMP, "appdata"), MOBINGI_WIDGET_DATA=os.path.join(TMP, "home"), PYTHONUTF8="1")
         r = subprocess.run([os.path.join(app, "runtime", "python", "python.exe"), "-B", "-c",
                             "import sys, paths, game, weekly_scrolls, feed, orders, gather; print(sys.version.split()[0]); print(paths.data_dir())"],
                            cwd=app, env=env, capture_output=True, text=True, encoding="utf-8")
         lines = (r.stdout or "").split()
         check("the bundled Python (3.12.10) runs the feed's modules from ../../src", r.returncode == 0 and lines[:1] == ["3.12.10"], (r.stderr or "")[-300:])
-        check("...and, as an add-on, keeps the data in MOBINGI_WIDGET_HOME", r.returncode == 0 and os.path.normcase(lines[-1]) == os.path.normcase(os.path.join(TMP, "home")), lines[-1:])
+        check("...and keeps the data where the app says (MOBINGI_WIDGET_DATA)", r.returncode == 0 and os.path.normcase(lines[-1]) == os.path.normcase(os.path.join(TMP, "home")), lines[-1:])
 
-    # paths order (this Python; the module reads the environment on each call)
-    import paths  # noqa: E402
-    saved = {k: os.environ.get(k) for k in ("MOBINGI_WIDGET_DATA", "MOBINGI_WIDGET_HOME", "APPDATA")}
-    try:
-        os.environ.pop("MOBINGI_WIDGET_DATA", None)
-        home, ptr_dir, env_dir = (os.path.join(TMP, x) for x in ("h2", "pointed", "envdata"))
-        os.makedirs(ptr_dir)
-        os.environ["MOBINGI_WIDGET_HOME"] = home
-        paths.POINTER = os.path.join(TMP, "appdata2", "mobingi-scroll-widget", "data-dir.txt")
-        check("no pointer: MOBINGI_WIDGET_HOME", os.path.normcase(paths.data_dir()) == os.path.normcase(home))
-        os.makedirs(os.path.dirname(paths.POINTER))
-        with open(paths.POINTER, "w", encoding="utf-8") as fh:
-            fh.write(ptr_dir + "\n")
-        check("a pointer (data-dir.txt, in the host's sandbox APPDATA as an add-on): it wins over MOBINGI_WIDGET_HOME",
-              os.path.normcase(paths.data_dir()) == os.path.normcase(ptr_dir))
-        os.environ["MOBINGI_WIDGET_DATA"] = env_dir
-        check("MOBINGI_WIDGET_DATA: over both", os.path.normcase(paths.data_dir()) == os.path.normcase(env_dir))
-    finally:
-        for k, v in saved.items():
-            if v is None:
-                os.environ.pop(k, None)
-            else:
-                os.environ[k] = v
 except Exception as e:  # noqa: BLE001
     check("exception: %r" % e, False)
 finally:

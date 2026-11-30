@@ -161,13 +161,13 @@ try:
     bad = [c.get("Command") for c in cmds if set(c) != set(keys) or any(not isinstance(c[k], t) for k, t in keys.items())]
     check("every command: Command, Description, Usage, ArgsExample, OutputExample, Note, Errors, writes, undoable, requiresConfirm", not bad, bad)
     check("the commands there are", {"capabilities", "commands", "doc", "status", "show", "set", "add", "rename", "merge", "confirm", "delete",
-                                     "note", "goal", "quests-per-item", "chars-target", "main", "catalog", "version", "new-week", "notify",
+                                     "note", "goal", "quests-per-item", "chars-target", "main", "catalog", "version", "where", "new-week", "notify",
                                      "log", "undo"} == set(names), names)
     confirm = sorted(c["Command"] for c in cmds if c["requiresConfirm"])
     check("requiresConfirm: confirm · delete · merge · new-week", confirm == ["confirm", "delete", "merge", "new-week"], confirm)
     readonly = sorted(c["Command"] for c in cmds if not c["writes"])
-    check("read-only (writes false): capabilities commands doc status show version log",
-          readonly == sorted(["capabilities", "commands", "doc", "status", "show", "version", "log"]), readonly)
+    check("read-only (writes false): capabilities commands doc status show version where log",
+          readonly == sorted(["capabilities", "commands", "doc", "status", "show", "version", "where", "log"]), readonly)
     check("undoable only where it writes", all(c["writes"] for c in cmds if c["undoable"]))
     unknown = sorted({e for c in cmds for e in c["Errors"] if e not in caps["errors"]})
     check("every error a command names is in the errors table", not unknown, unknown)

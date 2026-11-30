@@ -167,6 +167,13 @@ SPEC = [
        ["usage", "unknown_item", "ambiguous_item", "bad_value", "cannot_write"], True, False),
     _c("version", "프로그램 버전과 데이터 위치", example="version --json",
        output='--json: {"version":"1.5.0","recordFormat":2,"catalogFormat":2,"program":"...","data":"...","overlayRunning":true}'),
+    _c("where", "위젯 기록이 있는 폴더 — 에이전트가 기록 파일을 직접 볼 때", example="where --json",
+       output=('--json: {"data":"C:\\...\\addon-data\\scroll-widget\\data","runs":"...","found":true,"app":"addon",'
+               '"appVersion":"1.14.0","at":"2026-12-01T09:00:00.000Z","registry":"...\\mobingi\\scroll-widget.json"}'),
+       note=("data = 위젯이 쓰는 기록(weekly_scrolls.json 등 — 앱 데이터 안, 앱 데이터를 지우면 같이 지워짐). runs = 위젯이 읽기만 하는 "
+             "다른 도구의 실행 기록(<날짜>.jsonl, loot_*.jsonl). 위젯이 켜질 때 %LOCALAPPDATA%\\mobingi\\scroll-widget.json에 자기 "
+             "자리를 적어 두므로 꺼져 있어도 마지막 위치가 나옴. found=false = 등록된 자리가 없어 작업 공간 runs\\(또는 프로그램 data\\)를 "
+             "쓰는 중 — 위젯을 한 번 켜면 등록됨. 기록을 고칠 땐 파일을 직접 쓰지 말고 이 도구의 명령으로.")),
     _c("new-week", "새 주 시작 — 모든 캐릭터의 구매·사용·보고를 0으로", "<YYYY-MM-DD>", "new-week 2026-11-30 --yes", _PREVIEW,
        "가방 스크롤 수는 기준으로 남겨 지난주 남은 스크롤을 구매로 세지 않음. 사용자 승인 후 --yes. undo 가능.",
        ["usage", "bad_value", "cannot_write"], True, True, True),
@@ -672,6 +679,14 @@ def run(args, out):
                    "program": paths.PROGRAM, "data": paths.data_dir(), "overlayRunning": up}
         out.say("주간 납품 위젯 %s · 기록 형식 v%d · 카탈로그 형식 %d\n프로그램 %s\n데이터 %s" % (
             VERSION, ws.VERSION, catalog.FORMAT, paths.PROGRAM, paths.data_dir()))
+        return 0
+    if cmd == "where":
+        reg = paths.where()
+        a = reg and reg["apps"].get(reg.get("current")) or {}
+        found = bool(os.environ.get("MOBINGI_WIDGET_DATA") or paths.registered_dir())
+        out.obj = {"data": paths.data_dir(), "runs": paths.runs_dir(), "found": found, "app": reg and reg.get("current"),
+                   "appVersion": a.get("version"), "at": a.get("at"), "registry": paths.WHERE}
+        out.say("기록 %s%s\n실행 기록(읽기만) %s" % (out.obj["data"], "" if found else "  (등록된 자리 없음 — 위젯을 한 번 켜면 등록)", out.obj["runs"]))
         return 0
     if cmd == "catalog":
         return catalog_cmd(out, rest, by, yes)
