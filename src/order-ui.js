@@ -293,8 +293,38 @@ function create(o) {
     o.toFeed({ cmd: 'order-plan', ...(req.what && req.what !== 'item' ? { what: req.what, want: req.want } : {}), item: req.item, consent: consentOf(req), seq });
   }
 
+  // ----------------------------------------------------------------- the agent window (user 2026-12-02)
+  // The same plan and run as the cards, without the card: the agent sends a budget (agent.js checked it against a fifth of
+  // the wings); this kind's consent is still the person's (needs_user). Its plans have seq numbers of their own.
+  const agentWait = new Map();
+  let agentSeq = 1e6;
+  function planFor(req) {
+    return new Promise((resolve) => {
+      agentSeq += 1;
+      const s = agentSeq;
+      const timer = setTimeout(() => { agentWait.delete(s); resolve({ ok: false, item: req.item, why: '계획을 읽지 못함(60초)' }); }, 60000);
+      agentWait.set(s, (p) => { clearTimeout(timer); resolve(p); });
+      o.toFeed({ cmd: 'order-plan', ...(req.what && req.what !== 'item' ? { what: req.what, want: req.want } : {}), item: req.item, consent: consentOf(req), seq: s });
+    });
+  }
+  // -> the run's request as sent (the feed reads the plan again and caps at count)
+  function runPlanned(req, plan) {
+    const count = req.what === 'alter' || req.what === 'gather' ? plan.n : plan.crafts;
+    o.toFeed({ cmd: 'order-run', ...(req.what && req.what !== 'item' ? { what: req.what, want: req.want } : {}),
+      item: plan.item, crafts: count, key: plan.key, consent: consentOf(req) });
+    running = { type: 'order', phase: 'start', kind: kindOf(req), item: plan.item, runs: 0, of: count, text: '시작하는 중' };
+    o.toPage(running);
+    return { kind: kindOf(req), item: plan.item, count };
+  }
+
   // ----------------------------------------------------------------- from feed.py
   function onFeed(obj) {
+    if (obj.type === 'order-plan' && agentWait.has(obj.seq)) {
+      const f = agentWait.get(obj.seq);
+      agentWait.delete(obj.seq);
+      f(obj.plan || { ok: false, why: '빈 계획' });
+      return;
+    }
     if (obj.type === 'snapshot') {
       snap = obj;
       adj = {};                    // (the snapshot after a hand entry has it in "crafted")
@@ -329,7 +359,8 @@ function create(o) {
     return true;
   }
 
-  return { on, menuItems, menuAct, rowMenuFor, matMenuFor, craft, order, onFeed, keepTop, openCard, window: () => card, running: () => running };
+  return { on, menuItems, menuAct, rowMenuFor, matMenuFor, craft, order, onFeed, keepTop, openCard, window: () => card, running: () => running,
+    planFor, runPlanned, kindOf, snapshot: () => snap };
 }
 
 module.exports = { create, rowMenu, matMenu, menuLines, consents, agreed, costText, ORDER_EDITION, KINDS, COST };

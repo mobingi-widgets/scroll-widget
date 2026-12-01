@@ -1120,6 +1120,82 @@ function popupMenu(build = menuItems, act = menuAct) {
   });
 }
 
+// ----------------------------------------------------------------- the agent window (user 2026-12-02)
+// shared/agent.js: always on, 127.0.0.1 + a token. What the overlay shows (the character, the wings, the week's rows),
+// and its orders - 제작 · 가공 · 채집 through the same plan and run as the cards (order-ui.js planFor / runPlanned):
+// a start needs a budget of at most a fifth of the wings (agent.js), the plan's wings within that budget, and the
+// person's consent to that kind of order (needs_user otherwise). widget.py (data only, the overlay closed or not) stays.
+const agentWin = require('./shared/agent');           // (agentLib is the ☰ AI 에이전트 연결 card)
+let agentCh = null;
+let noticeNow = 0;
+const ORDER_KINDS = { craft: 'item', 제작: 'item', alter: 'alter', 가공: 'alter', 'mat-craft': 'mat-craft', 재료제작: 'mat-craft', gather: 'gather', 채집: 'gather' };
+const plainRow = (r) => Object.fromEntries(Object.entries(r || {}).filter(([, v]) => v === null || ['string', 'number', 'boolean'].includes(typeof v)));
+const agentSnap = () => (orderUi && orderUi.snapshot()) || null;
+const orderReq = (a) => {
+  const what = ORDER_KINDS[a.kind];
+  if (!what) throw agentWin.fail('bad_args', `kind: ${Object.keys(ORDER_KINDS).join('|')}`);
+  return { what, item: a.item, ...(what === 'alter' || what === 'mat-craft' ? { want: a.want || 'one' } : {}) };
+};
+function planText(p) {
+  const n = p.n != null ? p.n : p.crafts;
+  const calls = Math.max(1, p.calls || 1);
+  return { ok: !!p.ok, item: p.item, count: n || 0, calls, wings: calls * orderLib.COST, wingsKnown: p.calls_known !== false, ...(p.why ? { why: p.why } : {}) };
+}
+const ORDER_ARGS = [
+  { name: 'kind', required: true, enum: Object.keys(ORDER_KINDS), doc: 'craft(제작 — 납품 품목) | alter(가공) | mat-craft(재료 제작) | gather(채집)' },
+  { name: 'item', required: true, doc: '품목 · 재료 이름(위젯 목록의 이름 그대로)' },
+  { name: 'want', enum: ['one', 'max'], doc: '가공 · 재료 제작: one(1회, 기본) | max(최대)' },
+];
+const widgetCommands = () => [
+  { name: 'status', kind: 'read', summary: '접속 캐릭터 · 정령의 날개 · 게임 연결 · 진행 중인 주문 · 다른 작업이 캐릭터를 잡고 있는지',
+    handler: async () => {
+      const s = agentSnap();
+      if (!s) return { ready: false, why: '아직 게임을 한 번도 읽지 못함' };
+      return { ready: true, char: plainRow(s.char), wings: s.wings, wingsToday: s.wings_spent_today, connector: s.connector, status: s.status, message: s.message || null,
+        order: orderUi.running() ? plainRow(orderUi.running()) : null, driver: s.driver || null };
+    } },
+  { name: 'items', kind: 'read', summary: '이번 주 납품 품목 줄(위젯 목록과 같은 숫자)', args: [{ name: 'item', doc: '이 이름이 들어간 줄만' }],
+    handler: async (a) => {
+      const s = agentSnap();
+      if (!s) throw agentWin.fail('not_now', '아직 게임을 한 번도 읽지 못함');
+      return (s.items || []).filter((r) => !a.item || String(r.item).includes(a.item)).map(plainRow);
+    } },
+  { name: 'refresh', kind: 'free', summary: '게임을 지금 다시 읽기(무료 조회)', handler: async () => { toFeed({ cmd: 'refresh' }); return { asked: true }; } },
+  { name: 'order', kind: 'read', summary: '진행 중인 주문(없으면 null)', handler: async () => (orderUi && orderUi.running() ? plainRow(orderUi.running()) : null) },
+  { name: 'order.plan', kind: 'read', summary: '주문 계획: 몇 회 · 몇 번 호출 · 날개 몇 개(확인 카드의 숫자, 무료 조회)', args: ORDER_ARGS,
+    handler: async (a) => planText(await orderUi.planFor(orderReq(a))) },
+  { name: 'order.start', kind: 'paid', budgetArg: 'budget', summary: '주문 시작(제작 · 가공 · 채집) — 확인 카드 없이, 예산 안에서만',
+    args: [...ORDER_ARGS, { name: 'budget', type: 'number', doc: '이 주문에 쓸 정령의 날개 최대 — 지금 잔액의 20% 이하, 계획의 날개 이상' }],
+    notes: ['이 종류의 주문에 사람이 한 번 동의해 둬야 함(☰ 정령의 날개 소모 기능) — 아니면 needs_user', '날개 수를 미리 알 수 없는 주문(계획의 wingsKnown false)은 화면에서',
+      '진행은 order / status로, 멈춤은 order.stop'],
+    handler: async (a) => {
+      const req = orderReq(a);
+      const kind = orderUi.kindOf(req);
+      if (!orderLib.agreed(cfg, kind)) throw agentWin.fail('needs_user', `${orderLib.KINDS[kind].label} 주문에 아직 동의하지 않았습니다 — 사람이 화면에서 한 번 동의해야 합니다`, { what: `orders-${kind}` });
+      if (orderUi.running()) throw agentWin.fail('busy', '다른 주문이 진행 중입니다');
+      const plan = await orderUi.planFor(req);
+      const p = planText(plan);
+      if (!plan.ok) throw agentWin.fail('not_now', plan.why || '할 수 없는 주문', { plan: p });
+      if (!p.wingsKnown) throw agentWin.fail('not_now', '날개 수를 미리 알 수 없는 주문입니다 — 화면에서 직접 시작해 주세요', { plan: p });
+      if (p.wings > a.budget) throw agentWin.fail('over_budget', `이 주문은 날개 ${p.wings}개가 듭니다 — 예산 ${a.budget}보다 많습니다`, { plan: p, budget: a.budget });
+      return { started: true, ...orderUi.runPlanned(req, plan), wings: p.wings, budget: a.budget };
+    } },
+  { name: 'order.stop', kind: 'free', summary: '진행 중인 주문 멈춤(무료)', handler: async () => { toFeed({ cmd: 'order-stop' }); return { asked: true }; } },
+];
+function startAgent() {
+  if (agentCh || ((SHOT || DEMO || FAKE_GAME) && !process.env.MOBINGI_AGENT_DIR)) return;
+  agentCh = agentWin.create({
+    app: 'scroll-widget', name: '주간 납품 위젯', version: app.getVersion(), dev: DEV,
+    dir: process.env.MOBINGI_AGENT_DIR || path.join(app.getPath('appData'), 'mobingi-agent'),
+    log: (level, src, msg, detail) => logLine(level, src, msg, detail), applog: appLog(),
+    consent: () => (cfg.notice || 0) >= noticeNow || !!(SHOT || DEMO || FAKE_GAME),
+    show: () => setShow(cfg.show === 'hidden' ? (cfg.showBefore || 'always') : cfg.show), hide: () => setShow('hidden'),
+    updates: uui, wings: async () => { const s = agentSnap(); return s && Number.isFinite(s.wings) ? s.wings : NaN; },
+    commands: widgetCommands(),
+  });
+  agentCh.start();
+}
+
 function setShow(v) {
   if (v === 'hidden' && cfg.show !== 'hidden') saveCfg({ showBefore: cfg.show });   // the tray click goes back to it
   saveCfg({ show: v });
@@ -1333,6 +1409,7 @@ if (!app.requestSingleInstanceLock()) {
     if (process.env.MOBINGI_UPDATE_SELFTEST) { await uui.selfTest(process.env.MOBINGI_UPDATE_SELFTEST); return; }
     logLine('info', '위젯', `시작 · ${VERSION}`);
     const noticeV = consent.noticeVersion(__dirname);
+    noticeNow = noticeV;
     // (a test run over a stand-in game - FAKE_GAME, own settings folder - never puts the notice on the screen)
     if (!SHOT && !DEMO && !FAKE_GAME && (cfg.notice || 0) < noticeV) {
       // first run, or this version's notice is newer than the agreed one (e.g. files put over
@@ -1379,6 +1456,7 @@ if (!app.requestSingleInstanceLock()) {
       openMenu: (build, act) => popupMenu(build, act), title: '주간 납품 위젯',
       matExtra: (name, snap) => matMenuItems(name, snap), matExtraAct: (id, opt, name) => matMenuAct(id, opt, name),
     });
+    startAgent();                      // (its orders go through orderUi)
     createTipWindow();
     // 잠금 (lock.js): off the list 3 s -> dimmed, the mouse passes; shake on it to unlock
     lock = lockLib.create({
@@ -1447,6 +1525,7 @@ if (!app.requestSingleInstanceLock()) {
     }, 100);
   });
   app.on('before-quit', () => {
+    if (agentCh) agentCh.stop();
     quitting = true;
     if (applog) applog.close();          // the repeat counts still in memory
     if (feed) {
