@@ -55,7 +55,7 @@ import paths  # noqa: E402
 NAME = "주간 납품 위젯"
 APP_ID = "scroll-widget"
 SIBLING = "mangho-scanner"           # the other overlay: src/shared/ must match it
-INCLUDE_EXT = {".js", ".html", ".css", ".py", ".json", ".md", ".bat", ".png", ".ps1", ".svg"}   # (.svg: assets/skill-icons - fan-made)
+INCLUDE_EXT = {".js", ".html", ".css", ".py", ".json", ".md", ".bat", ".cmd", ".png", ".ps1", ".svg"}   # (.svg: assets/skill-icons - fan-made; .cmd: the agent CLI)
 SKIP_DIRS = {"node_modules", "data", "__pycache__", ".git", "test", "scripts",
              "runtime"}   # tests and dev tools never ship (runtime/: python_runtime adds it, a local copy never)
 SKIP_FILES = {"package-lock.json",
@@ -265,7 +265,7 @@ def not_ascii():
     for base, dirs, names in os.walk(HERE):
         dirs[:] = [d for d in dirs if d not in ("node_modules", "dist", "out") and not d.startswith(".")]
         for n in names:
-            if n.endswith((".bat", ".ps1")):
+            if n.endswith((".bat", ".cmd", ".ps1")):
                 with open(os.path.join(base, n), "rb") as fh:
                     if any(b > 127 for b in fh.read()):
                         bad.append(os.path.relpath(os.path.join(base, n), HERE))

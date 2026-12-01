@@ -288,7 +288,29 @@
 | `<날짜>.jsonl` | (있으면 읽기만) 작업 공간 도구의 실행 기록 — 기록 탭 |
 | `loot_<아이템>.jsonl` | (있으면 읽기만) 던전 판별 수확 기록 |
 
-## 에이전트 창구 (`src/widget.py`)
+## AI 에이전트 창구 (`mobingi-agent`)
+
+- 이 PC의 AI 에이전트가 앱을 읽고 조작하는 명령줄 창구. 늘 켜져 있음.
+- `127.0.0.1`에서만, 앱을 켤 때마다 새 토큰(`%APPDATA%\mobingi-agent\endpoints\`, 앱을 끄면 지움). 브라우저 요청은 거절.
+- 에이전트가 한 일은 앱 로그에 `에이전트`로 남음(누가 · 무엇을 · 결과, 비밀 값은 `****`).
+- 사람만: 이용 안내 동의, 정령의 날개 소모 동의, 게임 안 확인 창, 부활 선택.
+
+```
+<설치 폴더>\src\shared\mobingi-agent.cmd apps
+mobingi-agent commands <앱>            명령 한 줄씩
+mobingi-agent doc <앱> <명령>          인자 · 돌려주는 것 · 주의
+mobingi-agent <앱> <명령> [인자] [--json] [--by <에이전트 이름>] [--yes]
+```
+
+- 종료 코드: `0` 끝 · `2` 할 수 없음(바뀐 것 없음) · `3` 취소 · `4` 모르는 앱 · 명령 · `5` 전달 안 됨(꺼짐 · 사람이 먼저 할 일).
+- `--yes`가 필요한 명령(되돌리기 어려운 것)은 없으면 바뀔 내용만 보여 줌 — 사용자에게 묻고 다시.
+- 비밀 값은 `@stdin`으로 주면 표준 입력에서 읽음(명령줄에 안 남음).
+- 공용 명령: `info` · `log` · `show` · `hide` · `update.check` · `update.apply`(`--yes`, 앱이 다시 시작 — 새 판의 이용 안내가 바뀌었으면 사람이).
+- 위젯 명령: `status` · `items [--item 이름]` · `refresh` · `order` · `order.plan <kind> <품목>` · `order.start <kind> <품목> --budget N` · `order.stop`. kind = `craft`(제작) · `alter`(가공) · `mat-craft`(재료 제작) · `gather`(채집).
+- `order.start`(날개): 예산 필수, 예산 ≤ 지금 잔액의 20%(`over_balance_share`), 계획의 날개 ≤ 예산(`over_budget`), 그 종류의 주문에 사람이 한 번 동의해 둬야 함(`needs_user`). 날개 수를 미리 알 수 없는 주문은 화면에서.
+- 확인 카드는 화면에서 하는 주문에만. 아래 `widget.py`(데이터 전용, 위젯이 꺼져 있어도 됨)는 그대로.
+
+## 데이터 창구 (`src/widget.py`)
 
 AI 에이전트가 사용자와 같이 일하면서 위젯이 놓친 기록을 고치거나 알림을 띄우는 명령줄 도구입니다. 게임은 부르지 않습니다.
 
