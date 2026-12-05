@@ -519,7 +519,7 @@ function setMode(app) {
     win.setFocusable(false);
     win.setSkipTaskbar(true);
     win.setAlwaysOnTop(true, 'screen-saver');
-    win.setIgnoreMouseEvents(true, { forward: true });
+    win.setIgnoreMouseEvents(true);
     win.setOpacity(cfg.opacity || 1);
     interactive = false;
   }
@@ -733,7 +733,7 @@ function showBars(near) {
 function afterCancel() {
   toPage(windowState());
   if (!appMode && win && !win.isDestroyed()) {
-    win.setIgnoreMouseEvents(true, { forward: true });
+    win.setIgnoreMouseEvents(true);
     interactive = false;
   }
   place();
@@ -750,7 +750,7 @@ function onDrop(r) {
   }
   toPage(windowState());
   if (!appMode && win && !win.isDestroyed()) {
-    win.setIgnoreMouseEvents(true, { forward: true });
+    win.setIgnoreMouseEvents(true);
     interactive = false;
   }
   place();
@@ -1254,7 +1254,7 @@ function createWindow() {
     },
   });
   win.setAlwaysOnTop(true, 'screen-saver');
-  win.setIgnoreMouseEvents(true, { forward: true });
+  win.setIgnoreMouseEvents(true);
   win.setOpacity(cfg.opacity || 1);
   // The toast and tooltip windows are helpers: when the overlay goes (☰ 종료, a close
   // message from outside), the whole app goes - otherwise they keep the process alive
@@ -1330,7 +1330,7 @@ ipcMain.on('ui', (_e, action, arg) => {
       win.focus();
     } else if (!appMode) {
       win.setFocusable(false);
-      win.setIgnoreMouseEvents(true, { forward: true });
+      win.setIgnoreMouseEvents(true);
       interactive = false;
       raise();
     }
@@ -1477,7 +1477,7 @@ if (!app.requestSingleInstanceLock()) {
       get: () => interactive,
       set: (on) => {
         interactive = on;
-        win.setIgnoreMouseEvents(!on, { forward: true });
+        win.setIgnoreMouseEvents(!on);
         if (!on) {
           toPage({ type: 'hover-reset' });
           if (tipAnchor) { tipAnchor = null; placeTip(); }
