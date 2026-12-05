@@ -251,12 +251,15 @@ def info_weight(info):
 
 
 def read_weight():
-    """The bag's current weight alone (get_inventory: the weights, nothing else)."""
+    """The bag's current weight alone (get_inventory: the weights, nothing else). CurrentInventoryWeight is the one with
+    the fraction (591.623 - what get_my_info's Vitals.InventoryWeightCurrent says); ...AsDecimal is cut to a whole number
+    (591), despite its name. Compared with get_my_info's, the whole one was always "changed" - a stock read every
+    STOCK_GAP instead of every EVERY["stock"] (measured 2026-12-05: 39 calls a minute, about half for nothing)."""
     body = call("get_inventory", log=False)
     if not isinstance(body, dict):
         return None
-    w = bag_weight(body.get("CurrentInventoryWeightAsDecimal"))
-    return w if w is not None else bag_weight(body.get("CurrentInventoryWeight"))
+    w = bag_weight(body.get("CurrentInventoryWeight"))
+    return w if w is not None else bag_weight(body.get("CurrentInventoryWeightAsDecimal"))
 
 
 def read_wings():

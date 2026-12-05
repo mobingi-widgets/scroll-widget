@@ -34,9 +34,10 @@ def check(what, cond, extra=""):
 real_call = feed.call
 answers = {}
 feed.call = lambda command, body=None, log=False: answers[command]
-answers["get_inventory"] = {"CurrentInventoryWeight": 812, "CurrentInventoryWeightAsDecimal": 812.4, "MaxInventoryWeight": 1800, "MaxInventoryWeightAsDecimal": 1800.0}
-check("get_inventory: the decimal weight", feed.read_weight() == 812.4, str(feed.read_weight()))
-answers["get_inventory"] = {"CurrentInventoryWeight": 812, "MaxInventoryWeight": 1800}
+# (the real answer, 2026-12-05: CurrentInventoryWeight 591.623 = get_my_info's; ...AsDecimal 591 - cut to a whole number)
+answers["get_inventory"] = {"CurrentInventoryWeight": 812.4, "CurrentInventoryWeightAsDecimal": 812, "MaxInventoryWeight": 1800.0, "MaxInventoryWeightAsDecimal": 1800}
+check("get_inventory: the weight with its fraction (as get_my_info says it)", feed.read_weight() == 812.4, str(feed.read_weight()))
+answers["get_inventory"] = {"CurrentInventoryWeightAsDecimal": 812, "MaxInventoryWeightAsDecimal": 1800}
 check("...without it: the whole one", feed.read_weight() == 812)
 answers["get_inventory"] = {"CurrentInventoryWeight": 0, "CurrentInventoryWeightAsDecimal": 0}
 check("...a loading screen's 0: nothing", feed.read_weight() is None)
@@ -50,7 +51,7 @@ feed.call = real_call
 # ---- the loop, everything around the reads a stand-in
 calls = []
 emitted = []
-WEIGHT = [700.0]
+WEIGHT = [700.733]                 # with a fraction, as the game says it (get_inventory also has it cut: 700)
 KEY = "1800|검술사"
 FP = {"weight": 1800, "job": "검술사", "combat": 5000}
 
@@ -92,7 +93,23 @@ feed.read_quests = mark("quests", {})
 feed.read_stock = mark("stock", ({}, {}, {}))
 feed.read_wings = mark("wings", None)
 feed.read_works = mark("works", None)
-feed.read_weight = mark("weight", lambda: feed.bag_weight(WEIGHT[0]))
+# the bag's weight as the real get_inventory answers it (both fields; read_weight picks) - get_my_info above says the
+# fraction: a whole number taken here was "a change" every time (2026-12-05)
+inv_real = feed.read_weight
+
+
+def inv_weight():
+    w = WEIGHT[0]
+    body = {"CurrentInventoryWeight": w, "CurrentInventoryWeightAsDecimal": int(w) if 0 < w < 1e7 else w}
+    saved = feed.call
+    feed.call = lambda command, b=None, log=False: body       # (never the real game)
+    try:
+        return inv_real()
+    finally:
+        feed.call = saved
+
+
+feed.read_weight = mark("weight", inv_weight)
 record = {"week": "w", "chars": {KEY: {"name": "데모론", "fp": dict(FP), "items": {}}}, "goals": {}, "current": KEY}
 feed.ws.load = lambda: record
 feed.ws.save = lambda r, by: None
