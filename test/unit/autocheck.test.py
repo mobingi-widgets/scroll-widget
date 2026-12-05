@@ -220,7 +220,7 @@ feed.EXP_EVERY = 0.15
 state = {"skills": sk(), "stock": {**STOCK, PARTS: 10}, "closed": False, "infos": 0, "stocks": 0}   # only the sword is ready
 
 
-def info():
+def info(fresh=False):
     if state["closed"]:
         raise game.MMError("get_my_info -> exit 5", 5)
     state["infos"] += 1

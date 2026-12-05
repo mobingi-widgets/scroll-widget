@@ -231,8 +231,9 @@ def read_quests():
     return out
 
 
-def read_info():
-    return call("get_my_info", log=False)
+def read_info(fresh=False):
+    """get_my_info; fresh: never an answer the host's broker kept (game.py)."""
+    return call("get_my_info", log=False, fresh=fresh)
 
 
 def bag_weight(x):
@@ -1545,7 +1546,7 @@ def main():
                 stock, scrolls, account = read_stock(places)
                 balance = read_wings()
                 works = read_works() if now >= due["works"] else None   # the altering queue, every 5 min
-                info_a = read_info()
+                info_a = read_info(fresh=True)     # (a new one: a character switched meanwhile shows)
                 after = ws.fingerprint(info_a)
                 if same_char(before, after):
                     cache["stock"], cache["scrolls"], cache["account"] = stock, scrolls, account

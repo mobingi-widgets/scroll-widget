@@ -149,7 +149,7 @@ class Fake:
         self.calls = []
         self.reads = 0
 
-    def read(self, cmd, body=None, log=False):
+    def read(self, cmd, body=None, log=False, fresh=False):
         self.reads += 1
         if cmd == "get_items":    # two locations: get_items rows are per location
             return {"items": [{"DisplayName": k, "Count": v // 2, "Location": "bag"} for k, v in self.stock.items()]

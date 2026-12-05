@@ -20,7 +20,7 @@ import time
 
 import orders
 from game import MMError, WING
-from orders import held, bag, wings, POPUP, LOADING, POPUP_RETRY, LOADING_RETRY, BLOCKED_RETRY, BLOCKED_GIVE_UP
+from orders import held, bag, wings, fresh, POPUP, LOADING, POPUP_RETRY, LOADING_RETRY, BLOCKED_RETRY, BLOCKED_GIVE_UP
 
 TARGET = 100                  # the game's cap per call
 BAG_LIMIT = 0.88              # of the bag's maximum weight: stop past it (and not start)
@@ -105,7 +105,7 @@ class GatherOrder:
         stop, gained, calls, since = None, 0, 0, None
         start = opening = None
         try:
-            opening = wings(self.read)
+            opening = wings(fresh(self.read))
             start = held(self.read)
             cur, cap = bag(self.read)
             if cap and cur >= cap * BAG_LIMIT:
@@ -118,7 +118,7 @@ class GatherOrder:
                     stop = "calls"
                     break
                 calls += 1
-                before_w = wings(self.read)
+                before_w = wings(fresh(self.read))
                 body, why = self._call(item, forbid)
                 got = body.get("gained") or 0
                 gained += got
@@ -160,7 +160,7 @@ class GatherOrder:
                 made = max(gained, diff.get(item, 0))
                 extras = {n: d for n, d in sorted(diff.items(), key=lambda kv: -kv[1]) if d > 0 and n != item}
                 if opening is not None:
-                    w = wings(self.read)
+                    w = wings(fresh(self.read))
                     spent = (opening - w) if w is not None else None
         except MMError as exc:
             if exc.closed():
@@ -180,7 +180,7 @@ class GatherOrder:
             self._say("wait", wait="popup", kind=kind, text="게임의 확인 창 버튼을 눌러 주세요 (AI 연속 실행 확인)")
             return "stopped" if self.wait(POPUP_RETRY) else None
         if not moved and before_w is not None:
-            w = wings(self.read)
+            w = wings(fresh(self.read))
             if w is not None and w < before_w:
                 return "blocked_billed"
         if since and time.time() - since > BLOCKED_GIVE_UP:

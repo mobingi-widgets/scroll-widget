@@ -99,12 +99,13 @@ def encode_body(body):
         return "base64:" + base64.b64encode(body.encode("utf-8")).decode("ascii")
 
 
-def call(command, body=None, log=False):
+def call(command, body=None, log=False, fresh=False):
     """Run one free read and return its parsed body. (`log` is accepted for
-    compatibility with mmlib and ignored: the widget never writes run logs.)"""
+    compatibility with mmlib and ignored: the widget never writes run logs.)
+    fresh: never an answer the host's broker kept (a character check, the wings before an order)."""
     if command not in FREE_READS:
         raise PermissionError("위젯은 무료 조회 명령만 씁니다: %s" % command)
-    data = _run(command, body)
+    data = _run(command, body, fresh=fresh)
     if isinstance(data, dict) and data.get("error"):
         raise GameError(data["error"], data.get("message", ""), data)
     return data
@@ -125,24 +126,102 @@ def order(command, body=None, consent=None):
     if not (ok(kind) if kind else any(ok(k) for k in EDITIONS)):
         raise PermissionError("정령의 날개 소모 기능에 동의하지 않았습니다" + (" — " + KIND_LABEL.get(kind, kind) if kind else ""))
     # (no last-response.json: the overlay's reads run meanwhile and that file may be one of theirs)
-    data = _run(command, body, last=False)
+    # the action itself runs here as ever; the host's broker only hears it began and ended (its kept reads go)
+    acted(command, "start")
+    try:
+        data = _run(command, body, last=False)
+    finally:
+        acted(command, "end")
     return data if isinstance(data, dict) else {"result": data}
 
 
-def _run(command, body, last=True):
+# ---- the host's game broker (inside 모빙기 애드온 only - docs/game-broker-design.md, 2026-12-05): the host puts its
+# door in this process's env (MOBINGI_GAME_BROKER / _TOKEN / _APP). Free reads go through it - the add-ons in the host
+# share them (5 s at least); no answer within BROKER_WAIT s, or any trouble: the CLI directly, as standalone, and the
+# door left alone for BROKER_SKIP s. Standalone (no env): exactly as before.
+BROKER_WAIT = 0.5
+BROKER_SKIP = 60
+_broker_off_until = [0.0]
+
+
+def _broker():
+    url, token = os.environ.get("MOBINGI_GAME_BROKER"), os.environ.get("MOBINGI_GAME_TOKEN")
+    if not url or not token or time.time() < _broker_off_until[0]:
+        return None
+    return url, token, os.environ.get("MOBINGI_GAME_APP") or "scroll-widget"
+
+
+def _post(door, payload, wait):
+    """One POST to the broker -> its JSON answer; OSError / ValueError on any trouble."""
+    import http.client
+    from urllib.parse import urlsplit
+    url, token, app = door
+    u = urlsplit(url)
+    if u.hostname != "127.0.0.1" or not u.port:
+        raise ValueError("not a local broker: %s" % url)
+    conn = http.client.HTTPConnection(u.hostname, u.port, timeout=wait)
+    try:
+        conn.request("POST", "/v1/game", body=json.dumps(dict(payload, app=app)).encode("utf-8"),
+                     headers={"content-type": "application/json", "x-mobingi-game-token": token})
+        res = conn.getresponse()
+        raw = res.read()
+        if res.status != 200:
+            raise OSError("broker %d" % res.status)
+        return json.loads(raw.decode("utf-8"))
+    finally:
+        conn.close()
+
+
+def _skip_broker():
+    _broker_off_until[0] = time.time() + BROKER_SKIP
+
+
+def acted(command, phase):
+    """Tell the broker an action began / ended (its kept reads go). Never fails the action."""
+    door = _broker()
+    if not door:
+        return
+    try:
+        _post(door, {"op": "acted", "command": command, "phase": phase}, BROKER_WAIT)
+    except (OSError, ValueError):
+        _skip_broker()
+
+
+def _via_broker(command, argv, fresh):
+    """-> (returncode, stdout bytes) from the broker, or None: the CLI directly."""
+    door = _broker()
+    if not door:
+        return None
+    try:
+        r = _post(door, {"op": "call", "exe": argv[0], "argv": argv[1:], "fresh": bool(fresh)}, BROKER_WAIT)
+    except (OSError, ValueError):
+        _skip_broker()
+        return None
+    if not isinstance(r, dict) or not isinstance(r.get("code"), int) or r.get("killed"):
+        return None                       # (the CLI not found, ... - the direct call says it as before)
+    return r["code"], (r.get("stdout") or "").encode("utf-8")
+
+
+def _run(command, body, last=True, fresh=False):
     """Send one command (call / order decide which) -> its parsed body as it came, a refusal included.
     MMError when the CLI could not deliver it. Exit 3 (canceled: another command replaced the action)
-    is a body, not a failure to deliver. last: an empty stdout is read from the CLI's last-response.json."""
+    is a body, not a failure to deliver. last: an empty stdout is read from the CLI's last-response.json.
+    A free read (last) goes through the host's broker when there is one."""
     argv = [exe(), command]
     encoded = encode_body(body)
     if encoded is not None:
         argv.append(encoded)
-    proc = subprocess.run(argv, capture_output=True, **NO_WINDOW)
-    if proc.returncode == 3:
+    got = _via_broker(command, argv, fresh) if last and command in FREE_READS else None
+    if got is None:
+        proc = subprocess.run(argv, capture_output=True, **NO_WINDOW)
+        code, stdout = proc.returncode, proc.stdout
+    else:
+        code, stdout = got
+    if code == 3:
         return {"error": "canceled", "message": "다른 명령이 이 행동을 대신함"}
-    if proc.returncode != 0:
-        raise MMError("%s -> exit %d (%s)" % (command, proc.returncode, EXIT_MEANING.get(proc.returncode, "?")), proc.returncode)
-    out = proc.stdout.decode("utf-8", "replace").strip()
+    if code != 0:
+        raise MMError("%s -> exit %d (%s)" % (command, code, EXIT_MEANING.get(code, "?")), code)
+    out = stdout.decode("utf-8", "replace").strip()
     try:
         data = json.loads(out) if out else None
     except json.JSONDecodeError:

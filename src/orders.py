@@ -184,6 +184,12 @@ def bag(read):
     return inv.get("CurrentInventoryWeight") or 0, inv.get("MaxInventoryWeight") or 0
 
 
+def fresh(read):
+    """read, but never an answer the host's broker kept (game.py): the character check and the wings around an order.
+    game.call only - a test's stand-in stays as it is."""
+    return (lambda command, body=None: game.call(command, body, fresh=True)) if read is game.call else read
+
+
 def wings(read):
     for e in rows(read("get_currencies")):
         if e.get("DisplayName") == WING:
@@ -334,7 +340,7 @@ class Order:
         opening = None
         self._say("start", text="%s 제작 %d회" % (item, target))
         try:
-            opening = wings(self.read)
+            opening = wings(fresh(self.read))
             start = now = held(self.read, names)
             while runs < target:
                 if self.stopping.is_set():
@@ -343,7 +349,7 @@ class Order:
                 if tries >= MAX_TRIES:
                     stop = "tries"
                     break
-                fp = ws.fingerprint(self.read("get_my_info"))      # None while loading (leaving a house): go on
+                fp = ws.fingerprint(fresh(self.read)("get_my_info"))      # None while loading (leaving a house): go on
                 if fp and ws.match(ws.load(), fp) != key:
                     stop = "char"
                     break
@@ -352,7 +358,7 @@ class Order:
                     stop = "bag_full"
                     break
                 this = min(batch, target - runs)
-                before_w = wings(self.read)
+                before_w = wings(fresh(self.read))
                 tries += 1
                 body = self.act("execute_crafting", {"displayName": item, "craftCount": this}, consent=self.consent)
                 err, kind = body.get("error"), body.get("kind")
@@ -403,7 +409,7 @@ class Order:
                 # a consumable: what the stock gained (great-success extras included); gear: crafts x per
                 made = (end.get(item, 0) - start.get(item, 0)) if visible else runs * per
                 if opening is not None:
-                    w = wings(self.read)
+                    w = wings(fresh(self.read))
                     spent = (opening - w) if w is not None else None
         except MMError as exc:
             if exc.closed():
@@ -436,7 +442,7 @@ class Order:
             self._say("wait", wait="popup", kind=kind, text="게임의 확인 창 버튼을 눌러 주세요 (AI 연속 실행 확인)")
             return "stopped" if self.wait(POPUP_RETRY) else None
         if not moved and before_w is not None:
-            w = wings(self.read)
+            w = wings(fresh(self.read))
             if w is not None and w < before_w:
                 return "blocked_billed"
         if since and time.time() - since > BLOCKED_GIVE_UP:
@@ -646,7 +652,7 @@ class AlterOrder(Order):
         self.state.update(of=target, kind="alter")
         self._say("start", text="%s 가공 %d회" % (item, target))
         try:
-            opening = wings(self.read)
+            opening = wings(fresh(self.read))
             start = now = held(self.read, names)
             q = read_queue(self.read).get(fac) or {}
             if q.get("done_works"):
@@ -660,7 +666,7 @@ class AlterOrder(Order):
                 if tries >= MAX_TRIES:
                     stop = "tries"
                     break
-                fp = ws.fingerprint(self.read("get_my_info"))
+                fp = ws.fingerprint(fresh(self.read)("get_my_info"))
                 if fp and ws.match(ws.load(), fp) != p["key"]:
                     stop = "char"
                     break
@@ -668,7 +674,7 @@ class AlterOrder(Order):
                 if cap and cur >= cap:
                     stop = "bag_full"
                     break
-                before_w = wings(self.read)
+                before_w = wings(fresh(self.read))
                 tries += 1
                 body = self.act("execute_altering", {"displayName": work}, consent=self.consent)
                 err, kind = body.get("error"), body.get("kind")
@@ -712,7 +718,7 @@ class AlterOrder(Order):
                 if ins:
                     started = max(started, min(runs_by_materials(start, end, ins), target))
                 if opening is not None:
-                    w = wings(self.read)
+                    w = wings(fresh(self.read))
                     spent = (opening - w) if w is not None else None
         except MMError as exc:
             if exc.closed():
