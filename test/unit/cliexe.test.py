@@ -110,6 +110,63 @@ check("within MISS_WAIT: no new search", game.exe() == "MabinogiMobile_CLI" and 
 game._missed -= game.MISS_WAIT + 1
 check("after MISS_WAIT: searched again, found", game.exe() == run_cli and calls == ["reg", "run"], str(calls))
 
+# ---- forget(): the game window appeared -> a miss is not kept
+reset()
+state.update(reg=None, run=None, path=None)
+game.exe()
+state.update(run=run_cli)
+calls.clear()
+game.forget()
+check("forget() ends the miss wait: searched at once", game.exe() == run_cli and calls == ["reg", "run"], str(calls))
+
+# ---- the user's pick (☰ → 커넥터 위치 지정…): right after MOBINGI_CLI
+picked_dir = os.path.join(tmp, "picked")
+os.makedirs(picked_dir)
+picked = os.path.join(picked_dir, game.CLI_NAME)
+open(picked, "wb").close()
+open(reg_cli, "wb").close()
+reset()
+state.update(reg=reg_cli, run=run_cli)
+game.exe()                       # something kept ...
+game.pick(picked)                # ... a pick drops it
+check("pick(): before the registry, the kept path dropped", game.exe() == picked and calls == ["reg"], str(calls))
+os.environ["MOBINGI_CLI"] = r"X:\env\MabinogiMobile_CLI.exe"
+check("MOBINGI_CLI still before the pick", game.exe() == os.environ["MOBINGI_CLI"])
+del os.environ["MOBINGI_CLI"]
+os.remove(picked)
+calls.clear()
+check("picked file gone -> quietly the next (registry)", game.exe() == reg_cli and calls == ["reg"], str(calls))
+game.pick(None)
+
+# ---- the default paths: Program Files (x86) then Nexon (a customer's PC 2026-12-06), C..F each
+d = [p.lower() for p in real[3]]
+check("defaults: 8 paths, Program Files (x86) C..F then Nexon C..F",
+      len(d) == 8 and all("program files (x86)" in p for p in d[:4]) and all("\\nexon\\mabinogimobile\\" in p for p in d[4:])
+      and [p[0] for p in d] == list("cdefcdef"), str(d))
+
+# ---- nothing found: MMError NOEXE (not FileNotFoundError - the feed went down on it), no process started
+import subprocess  # noqa: E402
+ran = []
+real_run = subprocess.run
+subprocess.run = lambda *a, **k: ran.append(a) or real_run(*a, **k)
+reset()
+state.update(reg=None, run=None, path=None)
+try:
+    game.call("status")
+    check("nothing found -> MMError", False)
+except game.MMError as e:
+    check("nothing found -> MMError missing() (code noexe), nothing run", e.missing() and not e.closed() and ran == [], repr(e))
+os.environ["MOBINGI_CLI"] = os.path.join(tmp, "gone", game.CLI_NAME)
+try:
+    game.call("status")
+    check("a path that does not start -> MMError", False)
+except game.MMError as e:
+    check("a path that does not start -> MMError missing(), not OSError", e.missing(), repr(e))
+except OSError as e:
+    check("a path that does not start -> MMError missing(), not OSError", False, repr(e))
+del os.environ["MOBINGI_CLI"]
+subprocess.run = real_run
+
 # ---- the real sources on this machine must not raise (whatever they find)
 game._from_registry, game._from_running, game._on_path, game.DEFAULT_EXES = real
 for f in (game._from_registry, game._from_running):

@@ -13,7 +13,7 @@
 // The README demo puts nothing on the user's screen: every window offscreen, never shown, no tray icon
 // (src/shared/offscreen.js, user 2026-11-29) - before anything here or in src/shared takes BrowserWindow
 if (process.env.MOBINGI_WIDGET_DEMO) require('./shared/offscreen').install();
-const { app, BrowserWindow, ipcMain, screen, Tray, Menu, nativeImage, shell } = require('electron');
+const { app, BrowserWindow, ipcMain, screen, Tray, Menu, nativeImage, shell, dialog } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const { spawn } = require('child_process');
@@ -292,14 +292,18 @@ function ago(t) {
 // after OFFLINE_GRACE_SEC. The connector off (exit 5 with the game window there - the game turns it off after a week
 // unused) asks for the one thing to do.
 const OFFLINE_GRACE_SEC = 60;
+// MabinogiMobile_CLI.exe found nowhere (game.py exe() - a game installed elsewhere, 2026-12-06): the menu line opens
+// the picker (☰ → 커넥터 위치 지정…), the same words as the other apps (개발담당 2)
+const NOEXE_PROBLEM = 'AI 커넥터를 찾지 못했습니다 · 커넥터 위치 지정…';
 const CONNECTOR_GRACE_SEC = 120;        // the login screen answers exit 5 too: longer before asking
 function problems() {
   const out = [];
   const paused = autoHidden();          // hidden for want of a game: the feed waits on purpose (no game reads)
   const off = sync.status === 'offline' ? Date.now() / 1000 - (sync.offSince || 0) : 0;
   if (sync.feedDead) out.push('위젯이 멈춰 다시 시작하는 중');
+  else if (sync.connector === 'noexe' && !paused) out.push(NOEXE_PROBLEM);
   else if (off && !paused && sync.connector === 'off' && game.found && off > CONNECTOR_GRACE_SEC) out.push('게임 설정에서 AI 커넥터를 켜 주세요');
-  else if (off > OFFLINE_GRACE_SEC && !paused && !(sync.connector === 'off' && game.found)) out.push('게임과의 연결이 끊겼습니다');
+  else if (off > OFFLINE_GRACE_SEC && !paused && !(sync.connector === 'off' && game.found) && sync.connector !== 'noexe') out.push('게임과의 연결이 끊겼습니다');
   // no game window is not a problem to warn about: the overlay turns into a plain window (appMode) or hides
   if (sync.t && Date.now() / 1000 - sync.t > STALE_SEC && !paused) out.push(`갱신 멈춤 (${ago(sync.t)} 전이 마지막)`);
   if (sync.char && sync.char.provisional) out.push(`처음 보는 캐릭터 — 기존 캐릭터인지 확인 필요 (${sync.char.job} · 가방 ${sync.char.weight})`);
@@ -322,6 +326,7 @@ function problemKey(p) {
 function problemDetail(p) {
   if (p.startsWith('위젯이 멈춰')) return sync.message;
   if (p.startsWith('게임 설정에서 AI 커넥터')) return `게임 창 있음 · 게임 조회가 ${ago(sync.offSince || 0)}째 exit 5 (커넥터가 닫힘 - 게임은 일주일 안 쓰면 끔)\n${sync.message || ''}`.trim();
+  if (p === NOEXE_PROBLEM) return sync.message || '';
   if (p.startsWith('게임과의 연결이')) return `${ago(sync.offSince || 0)}째 · ${sync.message || '재시도 중'}`;
   return '';
 }
@@ -763,7 +768,7 @@ function startFeed() {
   feed = spawn(PYTHON, ['-u', path.join(__dirname, 'feed.py'), '--owner-pid', String(process.pid)], {
     cwd: ROOT,
     windowsHide: true,
-    env: { ...process.env, PYTHONIOENCODING: 'utf-8', PYTHONUTF8: '1', MOBINGI_WIDGET_DATA: widgetData(), ...adoptFrom() },
+    env: { ...process.env, PYTHONIOENCODING: 'utf-8', PYTHONUTF8: '1', MOBINGI_WIDGET_DATA: widgetData(), ...adoptFrom(), MOBINGI_CLI_PICKED: cfg.cliPath || '' },
   });
   sync.feedDead = false;
   if (autoHidden()) toFeed({ cmd: 'pause' });      // hidden for want of a game (a quiet start, a restarted feed)
@@ -786,6 +791,7 @@ function startFeed() {
       if (obj.type === 'zorder') { zorder.reply(obj); continue; }       // (the windows' real order: shared/zorder.js)
       if (obj.type === 'gamewin') {
         const wasVisible = gameVisible();
+        if (obj.found && !game.found) toFeed({ cmd: 'cli-forget' });   // the game just came: a 'not found' is looked at again now
         game = obj;
         checkMode();
         place();
@@ -971,6 +977,36 @@ function takeShots() {
   }, 800);
 }
 
+// ☰ → 커넥터 위치 지정… (2026-12-06): the user points at MabinogiMobile_CLI.exe - kept in the settings (cfg.cliPath),
+// handed to the feed now and at every start (MOBINGI_CLI_PICKED); game.py tries it right after MOBINGI_CLI. No 'none':
+// pick again. Another file is not kept (a toast says which one).
+const CLI_FILE = 'MabinogiMobile_CLI.exe';
+let picking = false;
+async function pickCli() {
+  if (picking) return;
+  picking = true;
+  try {
+    const r = await dialog.showOpenDialog({
+      title: `${CLI_FILE} 선택`, properties: ['openFile'],
+      defaultPath: cfg.cliPath ? path.dirname(cfg.cliPath) : undefined,
+      filters: [{ name: CLI_FILE, extensions: ['exe'] }],
+    });
+    const file = !r.canceled && r.filePaths && r.filePaths[0];
+    if (!file) return;
+    if (path.basename(file).toLowerCase() !== CLI_FILE.toLowerCase()) {
+      notify({ text: `${CLI_FILE}를 골라 주세요`, level: 'warn', by: '위젯' });
+      return;
+    }
+    saveCfg({ cliPath: file });
+    logLine('info', '게임 연결', '커넥터 위치 지정', file);
+    toFeed({ cmd: 'cli', path: file });
+  } catch (e) {
+    logLine('warn', '게임 연결', '커넥터 위치 지정 실패', String((e && e.message) || e));
+  } finally {
+    picking = false;
+  }
+}
+
 function toFeed(obj) {
   if (feed && feed.stdin.writable) feed.stdin.write(JSON.stringify(obj) + '\n');
 }
@@ -986,7 +1022,9 @@ function toFeed(obj) {
 function menuItems() {
   const items = [];
   const probs = problems();
-  for (const p of probs) items.push({ type: 'info', label: `⚠ ${p}`, warn: true });
+  for (const p of probs) {
+    items.push(p === NOEXE_PROBLEM ? { type: 'item', id: 'cli-pick', label: `⚠ ${p}` } : { type: 'info', label: `⚠ ${p}`, warn: true });
+  }
   items.push(...(lock ? lock.topItems() : []));      // 잠금 해제 (the tray's menu, while locked)
   const ok = sync.status === 'ok' && !sync.feedDead;
   const value = ok ? (sync.t ? `${ago(sync.t)} 전` : '')
@@ -998,6 +1036,7 @@ function menuItems() {
   });
   if (sync.char) items.push({ type: 'info', label: `${sync.char.name} · ${sync.char.job || '?'} · 가방 ${sync.char.weight}` });
   items.push({ type: 'item', id: 'refresh', label: '지금 새로고침' });
+  items.push({ type: 'item', id: 'cli-pick', label: '커넥터 위치 지정…', tip: cfg.cliPath ? `지정: ${cfg.cliPath}` : '' });
   if (appMode) items.push({ type: 'item', id: 'minimize', label: '창 최소화' });
   items.push({ type: 'sep' });
   items.push({
@@ -1051,6 +1090,7 @@ function menuAct(id, opt) {
   if (id.startsWith('order-')) return orderUi ? orderUi.menuAct(id) : false;  // 게임 내 지시
   switch (id) {
     case 'refresh': refreshNow(); return false;
+    case 'cli-pick': pickCli(); return false;
     case 'recipes': toFeed({ cmd: 'recipes' }); return false;
     case 'minimize': if (win) win.minimize(); return false;
     // (dock undefined: place() makes the position from align + dx again, as for a new install)

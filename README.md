@@ -20,9 +20,24 @@
 ## 필요한 것
 
 - Windows, 마비노기 모바일 PC 클라이언트 실행 중 + 게임 설정 **"MM AI 에이전트 활성화"** 켜짐
-- `MabinogiMobile_CLI.exe` — 찾는 순서: 환경 변수 `MOBINGI_CLI` → 게임 설치 정보(레지스트리) → 실행 중인 게임 폴더 → `C:`~`F:`의 `Program Files (x86)\MabinogiMobile\` → PATH
+- `MabinogiMobile_CLI.exe`(AI 커넥터) — 스스로 찾습니다. 못 찾으면 [커넥터를 찾지 못할 때](#커넥터를-찾지-못할-때)
 - Node.js(npm) — 첫 실행 때 Electron을 설치합니다
 - Python은 따로 필요 없습니다 — 배포본의 `runtime\python\`에 python.org의 Python 3.12.10이 들어 있습니다(git으로 받은 개발 사본은 PATH의 Python 3.10 이상)
+
+### 커넥터를 찾지 못할 때
+
+☰에 **⚠ AI 커넥터를 찾지 못했습니다 · 커넥터 위치 지정…**이 뜹니다.
+
+- 그 줄이나 ☰ → **커넥터 위치 지정…** → 게임 폴더의 `MabinogiMobile_CLI.exe` 선택
+- 지정한 경로는 그 항목 말풍선에 보임 · 바꾸려면 다시 고르기
+- 찾는 순서:
+  1. 환경 변수 `MOBINGI_CLI`
+  2. 지정한 경로(파일이 없어졌으면 건너뜀)
+  3. 게임 설치 정보(레지스트리)
+  4. 실행 중인 게임 폴더
+  5. C: ~ F: 기본 위치 — `Program Files (x86)\MabinogiMobile`, `Nexon\MabinogiMobile`
+  6. PATH
+- 못 찾으면 30초 뒤 다시 찾음 · 게임 창이 뜨면 바로 다시 찾음
 
 ## 실행
 

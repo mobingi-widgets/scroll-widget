@@ -58,6 +58,7 @@ function rowMenu(s) {
   const running = s.order && s.order.phase !== 'done' ? s.order : null;
   let why = null;
   if (s.connector === 'off') why = 'AI 커넥터 꺼짐 — 게임 설정에서 AI 커넥터를 켜 주세요';
+  else if (s.connector === 'noexe') why = 'AI 커넥터를 찾지 못했습니다 — ☰ → 커넥터 위치 지정…';
   else if (s.status && s.status !== 'ok') why = '게임과의 연결이 끊겼습니다 — 다시 연결되면';
   else if (running && running.item !== i.item) why = `다른 제작이 진행 중 — ${running.item}`;
   else if (running) why = '이 품목을 제작하는 중';
@@ -94,6 +95,7 @@ function matMenu(s) {
   const running = s.order && s.order.phase !== 'done' ? s.order : null;
   let why = null;
   if (s.connector === 'off') why = 'AI 커넥터 꺼짐 — 게임 설정에서 AI 커넥터를 켜 주세요';
+  else if (s.connector === 'noexe') why = 'AI 커넥터를 찾지 못했습니다 — ☰ → 커넥터 위치 지정…';
   else if (s.status && s.status !== 'ok') why = '게임과의 연결이 끊겼습니다 — 다시 연결되면';
   else if (running) why = `다른 작업 진행 중 — ${running.item} ${(KINDS[running.kind] || KINDS.craft).label}`;
   else if (s.driver) why = `다른 작업 진행 중 — ${s.driver.what || s.driver.by || '?'}`;

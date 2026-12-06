@@ -25,7 +25,7 @@ const stand = {
   notify: (m) => { toasts.push(m); return true; },
   logLine: (level, src, msg, detail) => { const e = { id: `e${logs.length + 1}`, level, src, msg, detail }; logs.push(e); return e; },
 };
-const { api } = load(file('main.js'), ['OFFLINE_GRACE_SEC', 'CONNECTOR_GRACE_SEC', 'ago', 'problems', 'lastProblems', 'knownProblems', 'problemKey',
+const { api } = load(file('main.js'), ['OFFLINE_GRACE_SEC', 'CONNECTOR_GRACE_SEC', 'NOEXE_PROBLEM', 'ago', 'problems', 'lastProblems', 'knownProblems', 'problemKey',
   'problemDetail', 'pushProblems', 'FLAP_WINDOW_MS', 'FLAP_QUIET_MS', 'flaps', 'flapSaid', 'syncChanged', 'updateToast'], stand);
 // what the feed handler does with a snapshot
 const feed = (status, message = '', connector = sync.connector) => {
@@ -73,6 +73,20 @@ try {
   hidden = false;
   game.found = true;
   feed('ok', '', 'ok');
+  // the CLI found nowhere (2026-12-06): said at once, the one line (not also "끊겼습니다"), its error in the log
+  sec(4000);
+  toasts.length = 0;
+  const noexe = 'get_quests -> MabinogiMobile_CLI.exe를 찾지 못함';
+  feed('retry', noexe, 'noexe'); feed('offline', noexe, 'noexe');
+  t.check('noexe: "AI 커넥터를 찾지 못했습니다 · 커넥터 위치 지정…" at once, with 🪶',
+    toasts.length === 1 && toasts[0].text === 'AI 커넥터를 찾지 못했습니다 · 커넥터 위치 지정…' && logs.find((e) => e.id === toasts[0].log).detail === noexe, JSON.stringify(toasts));
+  sec(120); feed('offline', noexe, 'noexe');
+  t.check('...2 min on: still the one line, no "끊겼습니다"', toasts.length === 1 && api.problems().length === 1, JSON.stringify(api.problems()));
+  hidden = true;
+  t.check('...hidden for want of a game: no line', api.problems().length === 0);
+  hidden = false;
+  feed('ok', '', 'ok');
+  t.check('...found: gone', api.problems().length === 0);
   // three drops in 10 minutes
   sec(4000);
   toasts.length = 0;

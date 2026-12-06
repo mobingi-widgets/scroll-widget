@@ -45,8 +45,10 @@ EDITIONS = {"craft": 1, "alter": 1, "gather": 1}       # each kind's consent edi
 ORDER_EDITION = EDITIONS["craft"]
 WING = "정령의 날개"
 
-# where the game usually puts the CLI (Program Files (x86) on the usual drives); MOBINGI_CLI or PATH otherwise
-DEFAULT_EXES = [os.path.join("%s:\\" % d, "Program Files (x86)", "MabinogiMobile", "MabinogiMobile_CLI.exe") for d in "CDEF"]
+# where the game usually puts the CLI: Program Files (x86) on the usual drives, then the Nexon launcher's default
+# (Nexon\MabinogiMobile at a drive's root - a customer's PC 2026-12-06). exe() looks elsewhere first.
+DEFAULT_EXES = [os.path.join("%s:\\" % d, "Program Files (x86)", "MabinogiMobile", "MabinogiMobile_CLI.exe") for d in "CDEF"] \
+    + [os.path.join("%s:\\" % d, "Nexon", "MabinogiMobile", "MabinogiMobile_CLI.exe") for d in "CDEF"]
 LAST_PATH = os.path.join(os.environ.get("LOCALAPPDATA", ""), "MabinogiMobileCLI", "last-response.json")
 NO_WINDOW = {"creationflags": 0x08000000} if os.name == "nt" else {}   # no console flash per poll
 
@@ -65,6 +67,12 @@ class MMError(Exception):
     def closed(self):
         return self.code == 5
 
+    def missing(self):
+        """The CLI itself was not found (code NOEXE) - the user may point at it (☰ → 커넥터 위치 지정…)."""
+        return self.code == NOEXE
+
+
+NOEXE = "noexe"
 
 class GameError(Exception):
     """The game received the command and refused it."""
@@ -82,6 +90,22 @@ GAME_EXE = "mabinogimobile.exe"
 _found = None                           # the CLI path once found (kept while it exists)
 _missed = 0.0                           # when the last full search found nothing (searched again after MISS_WAIT)
 MISS_WAIT = 30.0
+BARE = "MabinogiMobile_CLI"             # exe() when nothing was found
+# the path the user picked (☰ → 커넥터 위치 지정… - the app's settings, handed over at start and on a change)
+_picked = os.environ.get("MOBINGI_CLI_PICKED") or None
+
+
+def pick(path):
+    """The user's own CLI path (None = none). Every cached answer goes: the next exe() looks again."""
+    global _picked, _found, _missed
+    _picked = path or None
+    _found, _missed = None, 0.0
+
+
+def forget():
+    """The game window just appeared: a 'not found' is not kept - the next exe() looks again at once."""
+    global _missed
+    _missed = 0.0
 
 
 def _cli_in(folder):
@@ -168,8 +192,9 @@ def _on_path():
 
 
 def exe():
-    """The CLI: MOBINGI_CLI -> the game's uninstall entry (registry) -> a running game's folder -> the default paths
-    -> PATH. A found path is kept while it exists. Nothing found: the bare name (the call then fails as before)."""
+    """The CLI: MOBINGI_CLI -> the user's pick (gone: quietly the next) -> the game's uninstall entry (registry) ->
+    a running game's folder -> the default paths -> PATH. A found path is kept while it exists; nothing found is kept
+    MISS_WAIT s (forget() / pick() end it sooner). Nothing found: BARE (_run says NOEXE)."""
     global _found, _missed
     env = os.environ.get("MOBINGI_CLI")
     if env:
@@ -178,8 +203,10 @@ def exe():
         return _found
     _found = None
     if _missed and time.monotonic() - _missed < MISS_WAIT:
-        return "MabinogiMobile_CLI"
-    for find in (_from_registry, _from_running, lambda: next((p for p in DEFAULT_EXES if os.path.isfile(p)), None),
+        return BARE
+    picked = _picked
+    for find in (lambda: picked if picked and os.path.isfile(picked) else None,
+                 _from_registry, _from_running, lambda: next((p for p in DEFAULT_EXES if os.path.isfile(p)), None),
                  _on_path):
         try:
             got = find()
@@ -189,7 +216,7 @@ def exe():
             _found, _missed = got, 0.0
             return got
     _missed = time.monotonic()
-    return "MabinogiMobile_CLI"
+    return BARE
 
 
 def encode_body(body):
@@ -316,12 +343,18 @@ def _run(command, body, last=True, fresh=False):
     is a body, not a failure to deliver. last: an empty stdout is read from the CLI's last-response.json.
     A free read (last) goes through the host's broker when there is one."""
     argv = [exe(), command]
+    if argv[0] == BARE:
+        raise MMError("%s -> %s를 찾지 못함" % (command, CLI_NAME), NOEXE)
     encoded = encode_body(body)
     if encoded is not None:
         argv.append(encoded)
     got = _via_broker(command, argv, fresh) if last and command in FREE_READS else None
     if got is None:
-        proc = subprocess.run(argv, capture_output=True, **NO_WINDOW)
+        try:
+            proc = subprocess.run(argv, capture_output=True, **NO_WINDOW)
+        except OSError as e:          # (MOBINGI_CLI or a kept path gone, ...: not a crash of the feed)
+            pick(_picked)             # look again next time
+            raise MMError("%s -> %s 실행 실패: %s" % (command, CLI_NAME, e), NOEXE)
         code, stdout = proc.returncode, proc.stdout
     else:
         code, stdout = got

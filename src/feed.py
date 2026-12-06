@@ -37,7 +37,7 @@ stdout. It sends commands back as JSON lines on stdin:
                                                      raised - no flicker) -> {"type": "zorder", "id", "order": [hwnd |
                                                      "game"] top first, "topmost": [hwnd]}. Reads only.
     One order at a time. The snapshot carries the running one ("order") and, per item, what a
-    right-click offers (items[].order); "connector" = ok | off (exit 5) | null (not known yet).
+    right-click offers (items[].order); "connector" = ok | off (exit 5) | noexe (the CLI not found) | null (not known yet).
 
 What can be known and what cannot (2026-11-26/27):
 - A delivery quest is "<품목> 만들기": hold N of the item, then report at the
@@ -1071,6 +1071,12 @@ def stdin_reader():
         if isinstance(cmd, dict) and cmd.get("cmd") == "zorder":   # (the same: at once - the 2 s raise waits on it)
             zorder(cmd)
             continue
+        if isinstance(cmd, dict) and cmd.get("cmd") == "cli":      # ☰ → 커넥터 위치 지정… (None = none)
+            game.pick(cmd.get("path") or None)
+            cmd = {"cmd": "refresh"}
+        elif isinstance(cmd, dict) and cmd.get("cmd") == "cli-forget":   # the game window appeared: look again now
+            game.forget()
+            continue
         COMMANDS.put(cmd)
     COMMANDS.put({"cmd": "quit"})   # the window went away
 
@@ -1580,6 +1586,9 @@ def main():
             if isinstance(exc, MMError) and exc.closed():
                 connector = "off"     # exit 5: the AI connector is closed (off in the game's settings - it turns itself off after a week unused - or no game)
                 autoc.reset("connector")     # reopened later: what happened meanwhile is not judged
+            elif isinstance(exc, MMError) and exc.missing():
+                connector = "noexe"   # MabinogiMobile_CLI.exe not found anywhere (☰ → 커넥터 위치 지정…)
+                autoc.reset("connector")
             failures += 1
             status = "offline" if failures > 1 else "retry"   # one blip right after a report is normal
             message = str(exc)[:160]
