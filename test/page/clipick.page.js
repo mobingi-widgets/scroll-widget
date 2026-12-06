@@ -30,7 +30,7 @@ function items(cliPath) {
   const sync = { week: '2026-12-03', status: 'offline', offSince: now / 1000 - 300, t: now / 1000 - 5, char: null, feedDead: false, wingsReset: null,
     connector: 'noexe', message: 'get_quests -> MabinogiMobile_CLI.exe를 찾지 못함' };
   const stand = { cfg, toast, uui, autostart, orderUi: null, lock: { topItems: () => [] }, appMode: false, sync, game: { found: true }, autoHidden: () => false, STALE_SEC: 90 };
-  const { api } = load(path.join(dir, 'src', 'main.js'), ['ago', 'SCALE', 'TEXT', 'OFFLINE_GRACE_SEC', 'CONNECTOR_GRACE_SEC', 'NOEXE_PROBLEM', 'NOEXE_TOAST', 'problems', ...(require('fs').readFileSync(path.join(dir, 'src', 'main.js'), 'utf8').includes('const pickedCli') ? ['hostApi', 'pickedCli'] : []), 'menuItems'], stand);
+  const { api } = load(path.join(dir, 'src', 'main.js'), ['ago', 'SCALE', 'TEXT', 'OFFLINE_GRACE_SEC', 'CONNECTOR_GRACE_SEC', 'NOEXE_PROBLEM', 'NOEXE_TOAST', 'NOEXE_TIP', 'problems', ...(require('fs').readFileSync(path.join(dir, 'src', 'main.js'), 'utf8').includes('const pickedCli') ? ['hostApi', 'pickedCli'] : []), 'menuItems'], stand);
   return { list: api.menuItems(), problem: api.NOEXE_PROBLEM, toastText: api.NOEXE_TOAST };
 }
 
