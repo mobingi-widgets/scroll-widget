@@ -292,9 +292,10 @@ function ago(t) {
 // after OFFLINE_GRACE_SEC. The connector off (exit 5 with the game window there - the game turns it off after a week
 // unused) asks for the one thing to do.
 const OFFLINE_GRACE_SEC = 60;
-// MabinogiMobile_CLI.exe found nowhere (game.py exe() - a game installed elsewhere, 2026-12-06): the menu line opens
-// the picker (☰ → 커넥터 위치 지정…), the same words as the other apps (개발담당 2)
-const NOEXE_PROBLEM = 'AI 커넥터를 찾지 못했습니다 · 커넥터 위치 지정…';
+// MabinogiMobile_CLI.exe found nowhere (game.py exe() - a game installed elsewhere, 2026-12-06): the menu line, red,
+// opens the picker (short - the longer one was cut off; user 2026-12-06), the same words as the other apps (개발담당 2)
+const NOEXE_PROBLEM = 'AI 커넥터를 찾지 못했습니다';
+const NOEXE_TIP = '눌러서 커넥터 위치 지정';
 // its toast says where (a click on a toast opens no picker - user 2026-12-06)
 const NOEXE_TOAST = 'AI 커넥터를 찾지 못했습니다 · ☰ → 커넥터 위치 지정…';
 const CONNECTOR_GRACE_SEC = 120;        // the login screen answers exit 5 too: longer before asking
@@ -767,10 +768,11 @@ function onDrop(r) {
 // --------------------------------------------------------------------- feed
 
 function startFeed() {
+  cliSent = pickedCli();
   feed = spawn(PYTHON, ['-u', path.join(__dirname, 'feed.py'), '--owner-pid', String(process.pid)], {
     cwd: ROOT,
     windowsHide: true,
-    env: { ...process.env, PYTHONIOENCODING: 'utf-8', PYTHONUTF8: '1', MOBINGI_WIDGET_DATA: widgetData(), ...adoptFrom(), MOBINGI_CLI_PICKED: cfg.cliPath || '' },
+    env: { ...process.env, PYTHONIOENCODING: 'utf-8', PYTHONUTF8: '1', MOBINGI_WIDGET_DATA: widgetData(), ...adoptFrom(), MOBINGI_CLI_PICKED: pickedCli() || '' },
   });
   sync.feedDead = false;
   if (autoHidden()) toFeed({ cmd: 'pause' });      // hidden for want of a game (a quiet start, a restarted feed)
@@ -982,12 +984,30 @@ function takeShots() {
 // ☰ → 커넥터 위치 지정… (2026-12-06): the user points at MabinogiMobile_CLI.exe - kept in the settings (cfg.cliPath),
 // handed to the feed now and at every start (MOBINGI_CLI_PICKED); game.py tries it right after MOBINGI_CLI. No 'none':
 // pick again. Another file is not kept (a toast says which one).
+// In the host (globalThis.__mobingiHost, contract 1 - user 2026-12-06): one place for all the add-ons - the host's path
+// is used, its picker opens, this app's own setting is left alone; a change there reaches the feed within CLI_POLL_MS.
 const CLI_FILE = 'MabinogiMobile_CLI.exe';
+const CLI_POLL_MS = 3000;
+const hostApi = () => { const h = globalThis.__mobingiHost; return h && h.contract === 1 && h.cli ? h : null; };
+const pickedCli = () => { const h = hostApi(); return h ? h.cli.path() || null : cfg.cliPath || null; };
+let cliSent = null;
+function syncCli() {                    // the host's path changed: tell the feed
+  const now = pickedCli();
+  if (now === cliSent) return;
+  cliSent = now;
+  toFeed({ cmd: 'cli', path: now });
+}
 let picking = false;
 async function pickCli() {
   if (picking) return;
   picking = true;
   try {
+    const h = hostApi();
+    if (h) {
+      const r = await h.cli.pick();
+      if (r && r.picked) syncCli();
+      return;
+    }
     const r = await dialog.showOpenDialog({
       title: `${CLI_FILE} 선택`, properties: ['openFile'],
       defaultPath: cfg.cliPath ? path.dirname(cfg.cliPath) : undefined,
@@ -1001,7 +1021,7 @@ async function pickCli() {
     }
     saveCfg({ cliPath: file });
     logLine('info', '게임 연결', '커넥터 위치 지정', file);
-    toFeed({ cmd: 'cli', path: file });
+    syncCli();
   } catch (e) {
     logLine('warn', '게임 연결', '커넥터 위치 지정 실패', String((e && e.message) || e));
   } finally {
@@ -1025,7 +1045,7 @@ function menuItems() {
   const items = [];
   const probs = problems();
   for (const p of probs) {
-    items.push(p === NOEXE_PROBLEM ? { type: 'item', id: 'cli-pick', label: `⚠ ${p}`, warn: true } : { type: 'info', label: `⚠ ${p}`, warn: true });
+    items.push(p === NOEXE_PROBLEM ? { type: 'item', id: 'cli-pick', label: `⚠ ${p}`, warn: true, tip: NOEXE_TIP } : { type: 'info', label: `⚠ ${p}`, warn: true });
   }
   items.push(...(lock ? lock.topItems() : []));      // 잠금 해제 (the tray's menu, while locked)
   const ok = sync.status === 'ok' && !sync.feedDead;
@@ -1038,7 +1058,7 @@ function menuItems() {
   });
   if (sync.char) items.push({ type: 'info', label: `${sync.char.name} · ${sync.char.job || '?'} · 가방 ${sync.char.weight}` });
   items.push({ type: 'item', id: 'refresh', label: '지금 새로고침' });
-  items.push({ type: 'item', id: 'cli-pick', label: '커넥터 위치 지정…', tip: cfg.cliPath ? `지정: ${cfg.cliPath}` : '' });
+  items.push({ type: 'item', id: 'cli-pick', label: '커넥터 위치 지정…', tip: pickedCli() ? `지정: ${pickedCli()}` : '' });
   if (appMode) items.push({ type: 'item', id: 'minimize', label: '창 최소화' });
   items.push({ type: 'sep' });
   items.push({
@@ -1548,6 +1568,7 @@ if (!app.requestSingleInstanceLock()) {
     }
     if (!SHOT) registerData();          // (where the records are, for agents - widget.py where)
     startFeed();
+    if (hostApi()) setInterval(syncCli, CLI_POLL_MS);   // the host's 커넥터 위치 may change while we run
     if (!SHOT) {
       uui.start();
       setTimeout(() => uui.afterStart(), 4000);      // "x.y.z로 업데이트됨" / "되돌렸습니다" once the toasts are up

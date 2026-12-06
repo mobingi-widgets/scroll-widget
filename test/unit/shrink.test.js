@@ -155,7 +155,7 @@ const extra = kind === 'scanner'
   ? { scan: { okAt: now - 2000, nextAt: now + 50000 }, state: { src: { name: 'x' } } }
   : { sync: { status: 'ok', t: now / 1000 } };
 const saves = [];
-const { api } = load(path.join(dir, 'src', 'main.js'), ['ago', 'SCALE', 'TEXT', ...(require('fs').readFileSync(path.join(dir, 'src', 'main.js'), 'utf8').includes('const SOUND_VOL') ? ['SOUND_VOL'] : []), 'menuItems', 'menuAct'], {
+const { api } = load(path.join(dir, 'src', 'main.js'), ['ago', 'SCALE', 'TEXT', ...(require('fs').readFileSync(path.join(dir, 'src', 'main.js'), 'utf8').includes('const SOUND_VOL') ? ['SOUND_VOL'] : []), ...(require('fs').readFileSync(path.join(dir, 'src', 'main.js'), 'utf8').includes('const pickedCli') ? ['hostApi', 'pickedCli'] : []), 'menuItems', 'menuAct'], {
   cfg: m.cfg, lock: m.lock, toast, uui, orderUi: null, appMode: false, problems: () => [], ...extra,
   saveCfg: (p) => { saves.push(p); Object.assign(m.cfg, p); }, place: () => {}, toPage: () => {}, windowState: () => ({}),
   stepped: (v) => Number(v), setShow() {}, setSubs() {}, setOpacity() {}, NICK_MODES: [], shell: {}, consent: {}, scanNow() {}, refreshNow() {}, toFeed() {},

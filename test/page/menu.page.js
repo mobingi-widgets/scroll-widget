@@ -34,7 +34,7 @@ function items({ installed = true } = {}) {
   if (scanner) Object.assign(stand, { scan: { okAt: now - 20000, paused: false, busy: false, nextAt: now + 40000, error: '' }, state: { src: { name: '예시 갤러리' } } });
   else Object.assign(stand, { sync: { week: '2026-11-26', status: 'ok', t: now / 1000 - 20, char: null, feedDead: false, wingsReset: null } });
   const src = fs.readFileSync(path.join(dir, 'src', 'main.js'), 'utf8');
-  const { api } = load(path.join(dir, 'src', 'main.js'), ['ago', 'SCALE', 'TEXT', ...(src.includes('const SOUND_VOL') ? ['SOUND_VOL'] : []), 'menuItems'], stand);
+  const { api } = load(path.join(dir, 'src', 'main.js'), ['ago', 'SCALE', 'TEXT', ...(src.includes('const SOUND_VOL') ? ['SOUND_VOL'] : []), ...(require('fs').readFileSync(path.join(dir, 'src', 'main.js'), 'utf8').includes('const pickedCli') ? ['hostApi', 'pickedCli'] : []), 'menuItems'], stand);
   return api.menuItems();
 }
 

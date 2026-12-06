@@ -1,7 +1,7 @@
 // The CLI not found (2026-12-06): the ☰ menu as main.js builds it with the feed saying connector "noexe" - the real
-// problems() puts "⚠ AI 커넥터를 찾지 못했습니다 · 커넥터 위치 지정…" on top as a clickable line (cli-pick), not also
-// "게임과의 연결이 끊겼습니다"; "커넥터 위치 지정…" is there always, its hint "지정: <path>" only once one is picked; the toast
-// that goes with the problem. Drawn offscreen in the real menu / toast pages (pictures in the suite's out folder).
+// problems() puts "⚠ AI 커넥터를 찾지 못했습니다" on top as a red clickable line (cli-pick, hint "눌러서 커넥터 위치 지정"),
+// not also "게임과의 연결이 끊겼습니다"; "커넥터 위치 지정…" is there always, its hint "지정: <path>" only once one is picked -
+// in the host (globalThis.__mobingiHost) the host's path, not this app's own; the toast that goes with the problem. Drawn offscreen in the real menu / toast pages (pictures in the suite's out folder).
 'use strict';
 const { app, BrowserWindow, ipcMain } = require('electron');
 const fs = require('fs');
@@ -30,7 +30,7 @@ function items(cliPath) {
   const sync = { week: '2026-12-03', status: 'offline', offSince: now / 1000 - 300, t: now / 1000 - 5, char: null, feedDead: false, wingsReset: null,
     connector: 'noexe', message: 'get_quests -> MabinogiMobile_CLI.exe를 찾지 못함' };
   const stand = { cfg, toast, uui, autostart, orderUi: null, lock: { topItems: () => [] }, appMode: false, sync, game: { found: true }, autoHidden: () => false, STALE_SEC: 90 };
-  const { api } = load(path.join(dir, 'src', 'main.js'), ['ago', 'SCALE', 'TEXT', 'OFFLINE_GRACE_SEC', 'CONNECTOR_GRACE_SEC', 'NOEXE_PROBLEM', 'NOEXE_TOAST', 'problems', 'menuItems'], stand);
+  const { api } = load(path.join(dir, 'src', 'main.js'), ['ago', 'SCALE', 'TEXT', 'OFFLINE_GRACE_SEC', 'CONNECTOR_GRACE_SEC', 'NOEXE_PROBLEM', 'NOEXE_TOAST', 'problems', ...(require('fs').readFileSync(path.join(dir, 'src', 'main.js'), 'utf8').includes('const pickedCli') ? ['hostApi', 'pickedCli'] : []), 'menuItems'], stand);
   return { list: api.menuItems(), problem: api.NOEXE_PROBLEM, toastText: api.NOEXE_TOAST };
 }
 
@@ -40,8 +40,15 @@ app.whenReady().then(async () => {
   try {
     const { list, problem, toastText } = items(undefined);
     const probs = list.filter((it) => /^⚠/.test(it.label || ''));
-    t.check('one problem line: "⚠ AI 커넥터를 찾지 못했습니다 · 커넥터 위치 지정…", clickable (cli-pick)',
-      probs.length === 1 && probs[0].label === `⚠ ${problem}` && probs[0].type === 'item' && probs[0].id === 'cli-pick' && probs[0].warn === true, JSON.stringify(probs));
+    t.check('one problem line: "⚠ AI 커넥터를 찾지 못했습니다", red (warn), clickable (cli-pick), hint "눌러서 커넥터 위치 지정"',
+      probs.length === 1 && probs[0].label === '⚠ AI 커넥터를 찾지 못했습니다' && problem === 'AI 커넥터를 찾지 못했습니다' && probs[0].type === 'item'
+      && probs[0].id === 'cli-pick' && probs[0].warn === true && probs[0].tip === '눌러서 커넥터 위치 지정', JSON.stringify(probs));
+    t.check('the toast keeps where to go: "AI 커넥터를 찾지 못했습니다 · ☰ → 커넥터 위치 지정…"', toastText === 'AI 커넥터를 찾지 못했습니다 · ☰ → 커넥터 위치 지정…', toastText);
+    const HOST = 'Y:\\Host\\MabinogiMobile_CLI.exe';
+    globalThis.__mobingiHost = { contract: 1, cli: { path: () => HOST, pick: async () => ({ picked: false, path: HOST }) } };
+    const inHost = items(PICKED).list.find((it) => it.label === '커넥터 위치 지정…');
+    delete globalThis.__mobingiHost;
+    t.check('in the host: the hint is the host\'s path, not this app\'s own', inHost && inHost.tip === `지정: ${HOST}`, JSON.stringify(inHost));
     const pickItem = list.find((it) => it.label === '커넥터 위치 지정…');
     t.check('"커넥터 위치 지정…" right under 지금 새로고침, no hint while nothing is picked',
       pickItem && pickItem.id === 'cli-pick' && !pickItem.tip && list[list.indexOf(pickItem) - 1].id === 'refresh', JSON.stringify(pickItem));

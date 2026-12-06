@@ -259,7 +259,7 @@ app.whenReady().then(async () => {
       const s = JSON.parse(fs.readFileSync(path.join(dir, 'docs', 'demo-snapshot.json'), 'utf8'));
       Object.assign(standIns, { sync: { week: s.week, status: 'ok', t: now / 1000 - 20, char: s.char || null } });
     }
-    const { api } = load(path.join(dir, 'src', 'main.js'), ['ago', 'SCALE', 'TEXT', ...(require('fs').readFileSync(path.join(dir, 'src', 'main.js'), 'utf8').includes('const SOUND_VOL') ? ['SOUND_VOL'] : []), 'menuItems'], standIns);
+    const { api } = load(path.join(dir, 'src', 'main.js'), ['ago', 'SCALE', 'TEXT', ...(require('fs').readFileSync(path.join(dir, 'src', 'main.js'), 'utf8').includes('const SOUND_VOL') ? ['SOUND_VOL'] : []), ...(require('fs').readFileSync(path.join(dir, 'src', 'main.js'), 'utf8').includes('const pickedCli') ? ['hostApi', 'pickedCli'] : []), 'menuItems'], standIns);
     const ctxLib = require(path.join(dir, 'src', 'shared', 'ctxmenu.js'));
     const open = api.menuItems();
     check('☰: no 잠금 on/off line (the header button is the switch); 잠금 때 [그대로 | 작게] there (1.10.0)', !open.some((it) => it.id === 'lock') && open.some((it) => it.id === 'lockshrink'));
