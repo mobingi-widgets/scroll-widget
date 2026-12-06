@@ -30,18 +30,18 @@ function items(cliPath) {
   const sync = { week: '2026-12-03', status: 'offline', offSince: now / 1000 - 300, t: now / 1000 - 5, char: null, feedDead: false, wingsReset: null,
     connector: 'noexe', message: 'get_quests -> MabinogiMobile_CLI.exe를 찾지 못함' };
   const stand = { cfg, toast, uui, autostart, orderUi: null, lock: { topItems: () => [] }, appMode: false, sync, game: { found: true }, autoHidden: () => false, STALE_SEC: 90 };
-  const { api } = load(path.join(dir, 'src', 'main.js'), ['ago', 'SCALE', 'TEXT', 'OFFLINE_GRACE_SEC', 'CONNECTOR_GRACE_SEC', 'NOEXE_PROBLEM', 'problems', 'menuItems'], stand);
-  return { list: api.menuItems(), problem: api.NOEXE_PROBLEM };
+  const { api } = load(path.join(dir, 'src', 'main.js'), ['ago', 'SCALE', 'TEXT', 'OFFLINE_GRACE_SEC', 'CONNECTOR_GRACE_SEC', 'NOEXE_PROBLEM', 'NOEXE_TOAST', 'problems', 'menuItems'], stand);
+  return { list: api.menuItems(), problem: api.NOEXE_PROBLEM, toastText: api.NOEXE_TOAST };
 }
 
 app.disableHardwareAcceleration();
 app.on('window-all-closed', () => {});
 app.whenReady().then(async () => {
   try {
-    const { list, problem } = items(undefined);
+    const { list, problem, toastText } = items(undefined);
     const probs = list.filter((it) => /^⚠/.test(it.label || ''));
     t.check('one problem line: "⚠ AI 커넥터를 찾지 못했습니다 · 커넥터 위치 지정…", clickable (cli-pick)',
-      probs.length === 1 && probs[0].label === `⚠ ${problem}` && probs[0].type === 'item' && probs[0].id === 'cli-pick', JSON.stringify(probs));
+      probs.length === 1 && probs[0].label === `⚠ ${problem}` && probs[0].type === 'item' && probs[0].id === 'cli-pick' && probs[0].warn === true, JSON.stringify(probs));
     const pickItem = list.find((it) => it.label === '커넥터 위치 지정…');
     t.check('"커넥터 위치 지정…" right under 지금 새로고침, no hint while nothing is picked',
       pickItem && pickItem.id === 'cli-pick' && !pickItem.tip && list[list.indexOf(pickItem) - 1].id === 'refresh', JSON.stringify(pickItem));
@@ -87,10 +87,10 @@ app.whenReady().then(async () => {
     const tw = new BrowserWindow({ width: 420, height: 160, show: false, frame: false, transparent: true, backgroundColor: '#00000000',
       webPreferences: { offscreen: true, preload: path.join(dir, 'src', 'shared', 'toast-preload.js'), contextIsolation: true, sandbox: true } });
     await tw.loadFile(path.join(dir, 'src', 'shared', 'toast.html'));
-    tw.webContents.send('toast-feed', { type: 'toast', text: problem, level: 'warn', by: '위젯', log: 'e1' });
+    tw.webContents.send('toast-feed', { type: 'toast', text: toastText, level: 'warn', by: '위젯', log: 'e1' });
     await wait(500);
     const txt = await tw.webContents.executeJavaScript("document.querySelector('#stack .toast') ? document.querySelector('#stack .toast').textContent : ''");
-    t.check('the toast: the problem line with 🪶', txt.includes(problem) && txt.includes('🪶'), txt);
+    t.check('the toast: "… · ☰ → 커넥터 위치 지정…" with 🪶', txt.includes(toastText) && toastText.includes('☰ →') && txt.includes('🪶'), txt);
     fs.writeFileSync(path.join(out, 'toast-noexe.png'), (await tw.webContents.capturePage()).toPNG());
     tw.webContents.send('toast-feed', { type: 'toast', text: 'MabinogiMobile_CLI.exe를 골라 주세요', level: 'warn', by: '위젯' });
     await wait(500);

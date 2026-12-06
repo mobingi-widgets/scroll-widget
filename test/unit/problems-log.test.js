@@ -25,7 +25,7 @@ const stand = {
   notify: (m) => { toasts.push(m); return true; },
   logLine: (level, src, msg, detail) => { const e = { id: `e${logs.length + 1}`, level, src, msg, detail }; logs.push(e); return e; },
 };
-const { api } = load(file('main.js'), ['OFFLINE_GRACE_SEC', 'CONNECTOR_GRACE_SEC', 'NOEXE_PROBLEM', 'ago', 'problems', 'lastProblems', 'knownProblems', 'problemKey',
+const { api } = load(file('main.js'), ['OFFLINE_GRACE_SEC', 'CONNECTOR_GRACE_SEC', 'NOEXE_PROBLEM', 'NOEXE_TOAST', 'ago', 'problems', 'lastProblems', 'knownProblems', 'problemKey',
   'problemDetail', 'pushProblems', 'FLAP_WINDOW_MS', 'FLAP_QUIET_MS', 'flaps', 'flapSaid', 'syncChanged', 'updateToast'], stand);
 // what the feed handler does with a snapshot
 const feed = (status, message = '', connector = sync.connector) => {
@@ -78,8 +78,8 @@ try {
   toasts.length = 0;
   const noexe = 'get_quests -> MabinogiMobile_CLI.exe를 찾지 못함';
   feed('retry', noexe, 'noexe'); feed('offline', noexe, 'noexe');
-  t.check('noexe: "AI 커넥터를 찾지 못했습니다 · 커넥터 위치 지정…" at once, with 🪶',
-    toasts.length === 1 && toasts[0].text === 'AI 커넥터를 찾지 못했습니다 · 커넥터 위치 지정…' && logs.find((e) => e.id === toasts[0].log).detail === noexe, JSON.stringify(toasts));
+  t.check('noexe: the toast "AI 커넥터를 찾지 못했습니다 · ☰ → 커넥터 위치 지정…" at once, with 🪶',
+    toasts.length === 1 && toasts[0].text === 'AI 커넥터를 찾지 못했습니다 · ☰ → 커넥터 위치 지정…' && logs.find((e) => e.id === toasts[0].log).detail === noexe, JSON.stringify(toasts));
   sec(120); feed('offline', noexe, 'noexe');
   t.check('...2 min on: still the one line, no "끊겼습니다"', toasts.length === 1 && api.problems().length === 1, JSON.stringify(api.problems()));
   hidden = true;

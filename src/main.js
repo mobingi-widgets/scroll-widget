@@ -295,6 +295,8 @@ const OFFLINE_GRACE_SEC = 60;
 // MabinogiMobile_CLI.exe found nowhere (game.py exe() - a game installed elsewhere, 2026-12-06): the menu line opens
 // the picker (☰ → 커넥터 위치 지정…), the same words as the other apps (개발담당 2)
 const NOEXE_PROBLEM = 'AI 커넥터를 찾지 못했습니다 · 커넥터 위치 지정…';
+// its toast says where (a click on a toast opens no picker - user 2026-12-06)
+const NOEXE_TOAST = 'AI 커넥터를 찾지 못했습니다 · ☰ → 커넥터 위치 지정…';
 const CONNECTOR_GRACE_SEC = 120;        // the login screen answers exit 5 too: longer before asking
 function problems() {
   const out = [];
@@ -344,7 +346,7 @@ function pushProblems() {
       const detail = problemDetail(p);
       const [level, src] = p.startsWith('위젯이 멈춰') ? ['error', '위젯'] : p.startsWith('처음 보는 캐릭터') ? ['info', '기록'] : ['warn', '게임 연결'];
       const e = logLine(level, src, p, detail);
-      notify({ text: p, level: 'warn', by: '위젯', log: e && detail ? e.id : null });
+      notify({ text: p === NOEXE_PROBLEM ? NOEXE_TOAST : p, level: 'warn', by: '위젯', log: e && detail ? e.id : null });
     }
     knownProblems = new Set(list.map(problemKey));
   }
@@ -1023,7 +1025,7 @@ function menuItems() {
   const items = [];
   const probs = problems();
   for (const p of probs) {
-    items.push(p === NOEXE_PROBLEM ? { type: 'item', id: 'cli-pick', label: `⚠ ${p}` } : { type: 'info', label: `⚠ ${p}`, warn: true });
+    items.push(p === NOEXE_PROBLEM ? { type: 'item', id: 'cli-pick', label: `⚠ ${p}`, warn: true } : { type: 'info', label: `⚠ ${p}`, warn: true });
   }
   items.push(...(lock ? lock.topItems() : []));      // 잠금 해제 (the tray's menu, while locked)
   const ok = sync.status === 'ok' && !sync.feedDead;
