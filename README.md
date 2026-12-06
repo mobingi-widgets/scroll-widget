@@ -20,7 +20,7 @@
 ## 필요한 것
 
 - Windows, 마비노기 모바일 PC 클라이언트 실행 중 + 게임 설정 **"MM AI 에이전트 활성화"** 켜짐
-- `MabinogiMobile_CLI.exe` — `C:`~`F:` 드라이브의 `Program Files (x86)\MabinogiMobile\`에서 찾습니다. 다른 곳이면 PATH에 두거나 환경 변수 `MOBINGI_CLI`로 경로 지정
+- `MabinogiMobile_CLI.exe` — 찾는 순서: 환경 변수 `MOBINGI_CLI` → 게임 설치 정보(레지스트리) → 실행 중인 게임 폴더 → `C:`~`F:`의 `Program Files (x86)\MabinogiMobile\` → PATH
 - Node.js(npm) — 첫 실행 때 Electron을 설치합니다
 - Python은 따로 필요 없습니다 — 배포본의 `runtime\python\`에 python.org의 Python 3.12.10이 들어 있습니다(git으로 받은 개발 사본은 PATH의 Python 3.10 이상)
 

@@ -14,8 +14,8 @@ This is a deliberate copy of the few pieces it needs from the workspace's
 tools/mmlib.py, so the program runs on its own.
 
 Requires: Mabinogi Mobile running on this PC with "MM AI 에이전트 활성화" on in the
-game settings. The CLI is found at its default install path, or on PATH, or
-where MOBINGI_CLI points.
+game settings. The CLI is found (exe()) where MOBINGI_CLI points, else from the game's uninstall
+entry in the registry, a running game's folder, the default install paths, or PATH.
 """
 from __future__ import annotations
 
@@ -74,13 +74,121 @@ class GameError(Exception):
         self.code, self.message, self.body = code, message, body
 
 
+CLI_NAME = "MabinogiMobile_CLI.exe"
+UNINSTALL = r"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall"
+GAME_KEY = "MabinogiM"                  # the game's uninstall entry (InstallLocation = its folder)
+GAME_TITLE = "마비노기 모바일"            # its DisplayName - for an entry under another key name
+GAME_EXE = "mabinogimobile.exe"
+_found = None                           # the CLI path once found (kept while it exists)
+_missed = 0.0                           # when the last full search found nothing (searched again after MISS_WAIT)
+MISS_WAIT = 30.0
+
+
+def _cli_in(folder):
+    if not folder:
+        return None
+    path = os.path.join(folder.strip().strip('"'), CLI_NAME)
+    return path if os.path.isfile(path) else None
+
+
+def _from_registry():
+    """InstallLocation of the game's uninstall entry: HKLM WOW6432Node -> HKLM -> HKCU; by the key MabinogiM, then
+    any entry whose DisplayName is the game's. Only a folder that holds the CLI counts. Any failure -> None."""
+    try:
+        import winreg
+    except ImportError:
+        return None
+    roots = [(winreg.HKEY_LOCAL_MACHINE, r"SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall"),
+             (winreg.HKEY_LOCAL_MACHINE, UNINSTALL), (winreg.HKEY_CURRENT_USER, UNINSTALL)]
+
+    def location(root, sub, name=None):
+        try:
+            with winreg.OpenKey(root, sub) as k:
+                if name is not None:
+                    title = str(winreg.QueryValueEx(k, "DisplayName")[0] or "")
+                    if GAME_TITLE not in title:
+                        return None
+                return str(winreg.QueryValueEx(k, "InstallLocation")[0] or "")
+        except OSError:
+            return None
+
+    for root, sub in roots:
+        got = _cli_in(location(root, sub + "\\" + GAME_KEY))
+        if got:
+            return got
+    for root, sub in roots:
+        try:
+            with winreg.OpenKey(root, sub) as k:
+                names = [winreg.EnumKey(k, i) for i in range(winreg.QueryInfoKey(k)[0])]
+        except OSError:
+            continue
+        for name in names:
+            got = _cli_in(location(root, sub + "\\" + name, name))
+            if got:
+                return got
+    return None
+
+
+def _from_running():
+    """The folder of a running MabinogiMobile.exe (process image path - no tasklist, no window). Any failure -> None."""
+    if os.name != "nt":
+        return None
+    try:
+        import ctypes
+        from ctypes import wintypes
+        k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        psapi = ctypes.WinDLL("psapi", use_last_error=True)
+        pids = (wintypes.DWORD * 4096)()
+        used = wintypes.DWORD()
+        if not psapi.EnumProcesses(pids, ctypes.sizeof(pids), ctypes.byref(used)):
+            return None
+        k32.OpenProcess.restype = wintypes.HANDLE
+        for pid in pids[:used.value // ctypes.sizeof(wintypes.DWORD)]:
+            h = k32.OpenProcess(0x1000, False, pid)          # PROCESS_QUERY_LIMITED_INFORMATION
+            if not h:
+                continue
+            try:
+                buf = ctypes.create_unicode_buffer(1024)
+                size = wintypes.DWORD(1024)
+                if k32.QueryFullProcessImageNameW(h, 0, buf, ctypes.byref(size)) \
+                        and os.path.basename(buf.value).lower() == GAME_EXE:
+                    got = _cli_in(os.path.dirname(buf.value))
+                    if got:
+                        return got
+            finally:
+                k32.CloseHandle(h)
+    except Exception:
+        return None
+    return None
+
+
+def _on_path():
+    import shutil
+    return shutil.which(CLI_NAME)
+
+
 def exe():
+    """The CLI: MOBINGI_CLI -> the game's uninstall entry (registry) -> a running game's folder -> the default paths
+    -> PATH. A found path is kept while it exists. Nothing found: the bare name (the call then fails as before)."""
+    global _found, _missed
     env = os.environ.get("MOBINGI_CLI")
     if env:
         return env
-    for path in DEFAULT_EXES:
-        if os.path.exists(path):
-            return path
+    if _found and os.path.isfile(_found):
+        return _found
+    _found = None
+    if _missed and time.monotonic() - _missed < MISS_WAIT:
+        return "MabinogiMobile_CLI"
+    for find in (_from_registry, _from_running, lambda: next((p for p in DEFAULT_EXES if os.path.isfile(p)), None),
+                 _on_path):
+        try:
+            got = find()
+        except Exception:
+            got = None
+        if got:
+            _found, _missed = got, 0.0
+            return got
+    _missed = time.monotonic()
     return "MabinogiMobile_CLI"
 
 
