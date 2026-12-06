@@ -99,9 +99,6 @@ app.whenReady().then(async () => {
     const txt = await tw.webContents.executeJavaScript("document.querySelector('#stack .toast') ? document.querySelector('#stack .toast').textContent : ''");
     t.check('the toast: "… · ☰ → 커넥터 위치 지정…" with 🪶', txt.includes(toastText) && toastText.includes('☰ →') && txt.includes('🪶'), txt);
     fs.writeFileSync(path.join(out, 'toast-noexe.png'), (await tw.webContents.capturePage()).toPNG());
-    tw.webContents.send('toast-feed', { type: 'toast', text: 'MabinogiMobile_CLI.exe를 골라 주세요', level: 'warn', by: '위젯' });
-    await wait(500);
-    fs.writeFileSync(path.join(out, 'toast-wrongfile.png'), (await tw.webContents.capturePage()).toPNG());
     tw.destroy();
     console.log(`pictures: ${out}`);
   } catch (e) {

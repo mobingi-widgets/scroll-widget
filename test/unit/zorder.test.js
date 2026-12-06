@@ -16,7 +16,7 @@ const dialog = (name) => { const d = { up: false, keepTop() { if (!d.up) return 
 const ovl = win('overlay');
 const tip = win('tooltip', false);
 const toastWin = win('toast', false);
-const D = { uui: dialog('update'), consent: dialog('notice'), orderUi: dialog('order card'), agentUi: dialog('agent card'), logUi: dialog('app log') };
+const D = { uui: dialog('update'), consent: dialog('notice'), orderUi: dialog('order card'), agentUi: dialog('agent card'), logUi: dialog('app log'), card: dialog('connector card') };
 const st = { ctx: false };
 const { api } = load(path.join(dir, 'src', 'main.js'), ['raise', 'raiseDialogs'], {
   win: ovl, appMode: false, ctx: { isOpen: () => st.ctx }, tipWin: tip, toast: { window: () => toastWin }, ...D,

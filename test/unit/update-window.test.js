@@ -137,7 +137,7 @@ for (const [app, dir] of [['widget', scanDir]]) {
   const tip = new FakeWin({ title: 'tooltip' });
   const toastWin = new FakeWin({ title: 'toast' });
   const stand = { win: ov, appMode: false, ctx: { isOpen: () => false }, tipWin: tip, toast: { window: () => toastWin },
-    uui, consent, authorsUi: { keepTop: () => false }, orderUi: { keepTop: () => false }, agentUi: { keepTop: () => false }, logUi: { keepTop: () => false } };
+    uui, consent, authorsUi: { keepTop: () => false }, orderUi: { keepTop: () => false }, agentUi: { keepTop: () => false }, logUi: { keepTop: () => false }, card: null };
   const { api } = load(path.join(dir, 'src', 'main.js'), ['raise', 'raiseDialogs'], stand);
   order.length = 0;
   api.raise();
@@ -157,7 +157,7 @@ for (const [app, dir] of [['widget', scanDir]]) {
   const tip = new FakeWin({ title: 'tooltip' }); tip.visible = true;
   const agentUi = { keepTop: () => false };
   const { api } = load(path.join(dir, 'src', 'main.js'), ['raise', 'raiseDialogs'], { win: ov, appMode: false, ctx: { isOpen: () => false }, tipWin: tip,
-    toast: { window: () => null }, uui, consent, authorsUi: { keepTop: () => false }, orderUi: { keepTop: () => false }, agentUi, logUi: null });
+    toast: { window: () => null }, uui, consent, authorsUi: { keepTop: () => false }, orderUi: { keepTop: () => false }, agentUi, logUi: null, card: null });
   order.length = 0;
   api.raise();
   check(`${app} raise(): no dialog up -> the overlay, its tooltip above it`, JSON.stringify(order) === '["overlay","tooltip"]', JSON.stringify(order));

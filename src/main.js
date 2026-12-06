@@ -569,7 +569,7 @@ function raise() {
 // and a toast, then whatever dialog is up (keepTop each); a toast that comes up meanwhile puts them back (toast-ui under).
 function raiseDialogs() {
   // the update window, the notice, the order cards, the AI 에이전트 연결 card, 앱 로그 (1.6.2: covered within 2 s otherwise)
-  for (const d of [uui, consent, orderUi, agentUi, logUi]) if (d) d.keepTop();
+  for (const d of [uui, consent, orderUi, agentUi, logUi, card]) if (d) d.keepTop();
 }
 
 // How tall the content may be (CSS px): over the game, the area's height (area: true - the
@@ -997,6 +997,22 @@ function syncCli() {                    // the host's path changed: tell the fee
   cliSent = now;
   toFeed({ cmd: 'cli', path: now });
 }
+// the 커넥터 위치 card (user 2026-12-07, shared/clicard.js): standalone, the widget's own; in the host, the host's
+// (h.cli.pick() above). 저장 keeps a path, 자동 감지 that finds one drops it - the feed hears at once (syncCli).
+let card = null;
+function cliCard() {
+  if (!card) {
+    card = require('./shared/clicard').create({
+      get: () => cfg.cliPath || null, near: () => gameAnchor(), zoom: () => baseZoom, title: '주간 납품 위젯',
+      set: (file) => {
+        saveCfg({ cliPath: file || undefined });
+        logLine('info', '게임 연결', file ? '커넥터 위치 지정' : '커넥터 위치 지정 해제', file || '');
+        syncCli();
+      },
+    });
+  }
+  return card;
+}
 let picking = false;
 async function pickCli() {
   if (picking) return;
@@ -1008,20 +1024,7 @@ async function pickCli() {
       if (r && r.picked) syncCli();
       return;
     }
-    const r = await dialog.showOpenDialog({
-      title: `${CLI_FILE} 선택`, properties: ['openFile'],
-      defaultPath: cfg.cliPath ? path.dirname(cfg.cliPath) : undefined,
-      filters: [{ name: CLI_FILE, extensions: ['exe'] }],
-    });
-    const file = !r.canceled && r.filePaths && r.filePaths[0];
-    if (!file) return;
-    if (path.basename(file).toLowerCase() !== CLI_FILE.toLowerCase()) {
-      notify({ text: `${CLI_FILE}를 골라 주세요`, level: 'warn', by: '위젯' });
-      return;
-    }
-    saveCfg({ cliPath: file });
-    logLine('info', '게임 연결', '커넥터 위치 지정', file);
-    syncCli();
+    await cliCard().open();             // (its 저장 / 자동 감지 keep the path - below)
   } catch (e) {
     logLine('warn', '게임 연결', '커넥터 위치 지정 실패', String((e && e.message) || e));
   } finally {
