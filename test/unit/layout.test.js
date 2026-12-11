@@ -25,10 +25,11 @@ t.check('the folders: src/, src/shared/, assets/', [SRC, SHARED, ASSETS].every((
 t.check('nothing of the program left at the root (only package files, docs, the launcher)',
   fs.readdirSync(ROOT).filter((n) => /\.(js|html|css|ps1|py)$/.test(n)).length === 0, fs.readdirSync(ROOT).filter((n) => /\.(js|html|css|ps1|py)$/.test(n)).join(' '));
 
-// requires
+// requires - comment lines skipped (a usage example in a header, e.g. shared/hang.js, is not a require)
 const missing = [];
+const codeOnly = (f) => read(f).split(/\r?\n/).filter((l) => !/^\s*(\/\/|\*)/.test(l)).join('\n');
 for (const f of code) {
-  for (const m of read(f).matchAll(/require\('(\.{1,2}\/[^']+)'\)/g)) {
+  for (const m of codeOnly(f).matchAll(/require\('(\.{1,2}\/[^']+)'\)/g)) {
     try { require.resolve(path.resolve(path.dirname(f), m[1])); } catch { missing.push(`${rel(f)}: ${m[1]}`); }
   }
 }
