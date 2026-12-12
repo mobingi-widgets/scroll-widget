@@ -683,6 +683,14 @@ function charPrompts(box) {
       b.onclick = () => window.widget.cmd({ cmd: 'merge', src: ch.key, dst: c.key });
       d.appendChild(b);
     }
+    // more than 3 (user 2026-12-13): the rest in the ☰'s menu - its items "=이름", a pick merges as the buttons do
+    const rest = ch.candidates.slice(3);
+    if (rest.length) {
+      const mb = el('button', 'btn hit more', `+${rest.length}`);
+      mb.title = `다른 후보 ${rest.length}명`;
+      mb.onclick = () => { if (!blocked()) window.widget.ui('cand-menu', { src: ch.key, rest: rest.map((c) => ({ key: c.key, name: c.name })) }); };
+      d.appendChild(mb);
+    }
     const nb = el('button', 'btn primary hit', '새');
     nb.title = '새 캐릭터로 등록';
     nb.onclick = () => window.widget.cmd({ cmd: 'confirm', key: ch.key });

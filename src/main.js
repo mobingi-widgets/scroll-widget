@@ -1169,6 +1169,25 @@ function matMenuAct(id, opt, name) {                     // -> handled (the menu
   return true;
 }
 
+// the candidates past the overlay's first 3 (renderer.js +n): { src, rest: [{ key, name }] } -> "=이름" items
+function candMenuItems(arg) {
+  const rest = Array.isArray(arg && arg.rest) ? arg.rest.filter((c) => c && typeof c.key === 'string' && c.key) : [];
+  return rest.map((c, i) => {
+    const name = String(c.name || c.key);
+    return { type: 'item', id: `cand-${i}`, label: `=${name}`, tip: `${name}와 같은 캐릭터 (기록 합치기)` };
+  });
+}
+function candMenu(arg) {
+  const src = arg && typeof arg.src === 'string' ? arg.src : '';
+  const rest = Array.isArray(arg && arg.rest) ? arg.rest.filter((c) => c && typeof c.key === 'string' && c.key) : [];
+  if (!src || !rest.length) return;
+  popupMenu(() => candMenuItems({ rest }), (id) => {
+    const c = rest[Number(String(id).replace(/^cand-/, ''))];
+    if (c) toFeed({ cmd: 'merge', src, dst: c.key });
+    return false;                                         // (closes)
+  });
+}
+
 // the ☰ menu, or another one at the pointer (an item row's right-click - order-ui.js): build() -> items, act(id, opt) -> keep open?
 function popupMenu(build = menuItems, act = menuAct) {
   if (!win || win.isDestroyed()) return;
@@ -1411,6 +1430,10 @@ ipcMain.on('ui', (_e, action, arg) => {
   } else if (action === 'row-menu') {
     // an item row's right-click: 게임 내 지시's menu at the pointer (제작: its consent card the first time)
     if (orderUi && !(ctx && ctx.isOpen())) orderUi.rowMenuFor(String(arg || ''));
+  } else if (action === 'cand-menu') {
+    // a new fingerprint's candidates past the first 3 (user 2026-12-13): the ☰'s menu (the same ctx - restack knows
+    // it), "=이름" each, a pick merges as the row's buttons do
+    if (!(ctx && ctx.isOpen())) candMenu(arg);
   } else if (action === 'mat-menu') {
     // a material row's right-click (창고 · 계정 재료): 가공 · 제작 1회 / 최대, and 채집 (matMenuItems)
     if (orderUi && !(ctx && ctx.isOpen())) orderUi.matMenuFor(String(arg || ''));
