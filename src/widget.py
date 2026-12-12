@@ -584,7 +584,7 @@ def summary_lines(data):
                      "percent": 100 * v["done"] // v["total"] if v["total"] else 0, "bought": v["bought"], "used": v["used"],
                      "reported": v["reported"], "reportWant": v["report_want"], "scrollWant": v["scroll_want"],
                      "leftToBuy": left_buy, "leftToReport": left_rep, "provisional": bool(c.get("provisional")),
-                     "candidates": list(c.get("candidates") or []), "edited": edits})
+                     "candidates": ws.order_candidates(data, c["fp"], c.get("candidates") or []), "edited": edits})
     if data.get("note"):
         lines.append("메모: " + data["note"])
     obj = {"week": data.get("week"), "percent": pc, "done": comp["done"], "total": comp["total"], "seen": comp["seen"],

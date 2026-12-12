@@ -822,7 +822,7 @@ def build(record, key, recipes, stock, scrolls, quests, skills, tracker, account
             "weight": c["fp"].get("weight"), "combat": c["fp"].get("combat"),
             "provisional": c.get("provisional", False), "named": c.get("named", True),
             "candidates": [{"key": x, "name": record["chars"][x].get("name") or x}
-                           for x in c.get("candidates", []) if x in record["chars"]],
+                           for x in ws.order_candidates(record, c["fp"], c.get("candidates", []))],
             "bought": bought, "want": PER_WEEK * len(ALL_ITEMS), "report_want": Q * len(ALL_ITEMS),
             "reported": sum(min(its.get(i, {}).get("reported", 0), Q) for i in ALL_ITEMS),
             "used": sum(min(its.get(i, {}).get("used", 0), PER_WEEK) for i in ALL_ITEMS),

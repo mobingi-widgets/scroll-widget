@@ -185,6 +185,30 @@ def match(data, fp):
     return unread[0] if len(unread) == 1 else None    # migrated entry whose job was never read
 
 
+def order_candidates(data, fp, keys):
+    """Look-alike candidates in the order to offer them (user 2026-12-13 - the overlay shows the first 3):
+    1) the same job and a smaller bag (the bag was expanded), 2) the same weight and another job (the job
+    changed), 3) the same job, a bag as big or bigger (bags do not shrink); inside each, the one seen most
+    recently first. Compared with each candidate's fingerprint as it is now (its key keeps the first one).
+    Unknown keys dropped; the record itself is not changed (stored lists keep their order - sorted when read)."""
+    chars = data["chars"]
+    w, job = fp.get("weight"), fp.get("job")
+
+    def rank(k):
+        c = chars[k]["fp"]
+        cw, cj = c.get("weight"), c.get("job")
+        if cj == job and isinstance(cw, int) and isinstance(w, int) and cw < w:
+            return 0
+        if cw == w and cj != job:
+            return 1
+        return 2
+
+    out = [k for k in keys if k in chars]
+    out.sort(key=lambda k: chars[k].get("last_seen") or "", reverse=True)
+    out.sort(key=rank)                       # (stable: the recent-first order stays inside each rank)
+    return out
+
+
 def identify(data, fp):
     """Key of the character with this fingerprint. An unknown fingerprint gets
     a provisional entry listing look-alike candidates, for the user to confirm
@@ -202,8 +226,8 @@ def identify(data, fp):
         while key in chars:
             key = "%d|%s|%d" % (fp["weight"], fp["job"], n)
             n += 1
-        looks = [k for k, c in chars.items()
-                 if c["fp"].get("weight") == fp["weight"] or c["fp"].get("job") == fp["job"]]
+        looks = order_candidates(data, fp, [k for k, c in chars.items()
+                                            if c["fp"].get("weight") == fp["weight"] or c["fp"].get("job") == fp["job"]])
         chars[key] = {"name": "%s (가방 %s)" % (fp["job"], format(fp["weight"], ",")), "named": False,
                       "fp": dict(fp), "provisional": bool(looks), "candidates": looks,
                       "first_seen": _now(), "last_seen": None, "items": {}}
