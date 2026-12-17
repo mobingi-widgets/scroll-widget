@@ -31,7 +31,7 @@ MAX_CALLS = 30                # retries of any kind (blocked ones included) - a 
 STOP_TEXT = {**orders.STOP_TEXT, "stray": "엉뚱한 채집처", "heavy": "가방 무게 %d%% 넘음" % round(BAG_LIMIT * 100),
              "fishing": "낚시 전용이라 멈춤", "tool_missing": "도구 없음", "tool_broken": "도구가 부서짐", "no_route": "갈 수 없는 곳",
              "insufficient_living_skill_level": "생활 스킬 레벨 부족", "not_found": "채집할 수 없는 품목",
-             "required_consumable_missing": "필요한 소모품 없음", "timeout": "시간 초과", "calls": "시도 횟수 상한"}
+             "required_consumable_missing": "필요한 소모품 없음", "interrupted_by_attack": "공격을 받아 멈춤", "timeout": "시간 초과", "calls": "시도 횟수 상한"}
 
 
 class GatherOrder:

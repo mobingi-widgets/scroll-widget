@@ -44,7 +44,7 @@ CONSENT_TEXT.alter = [
   ['게임의 ', ['b', '공식 AI 커넥터'], '(게임 설정의 MM AI 에이전트)로, 우클릭한 재료의 ', ['b', '가공'], '을 가공 시설 대기열에 등록합니다.'],
   ['이 동의는 가공에만 해당합니다 — 제작·채집은 처음 쓸 때 따로 묻습니다.'],
   ['등록 1건마다 ', ['b', '정령의 날개 5'], '가 듭니다(메뉴의 날개 −5 · 최대 가공 N회는 −5×N). 막혀 멈춘 호출에도 들 수 있습니다.'],
-  ['시설마다 대기열은 7건, 한 건씩 차례로 돕니다. 다 된 가공은 등록 전에 먼저 수령합니다(무료).'],
+  ['시설마다 대기열에서 한 건씩 차례로 돕니다. 다 된 가공은 등록 전에 먼저 수령합니다(무료).'],
   ['주문마다 확인 카드가 먼저 뜹니다. ', ['b', '확인'], '을 눌러야 실행합니다.'],
   ['캐릭터가 가공 시설로 걸어갑니다. 집 안이면 집을 나가고, 채집하던 자리는 잃습니다.'],
   ['게임의 ', ['b', 'AI 연속 실행 확인'], ' 창은 직접 눌러야 합니다. 이 프로그램은 대신 누르지 않습니다.'],
@@ -117,6 +117,7 @@ function draw() {
     if (p.done) warn.appendChild(li(`${p.facility}에 다 된 가공 ${p.done}건을 먼저 수령합니다 (무료).`));
     warn.appendChild(li('캐릭터가 가공 시설로 이동합니다. 집 안이면 집을 나가고, 채집하던 자리는 잃습니다.'));
     warn.appendChild(li('등록 1건마다 날개 5 — 가공은 대기열에서 한 건씩 차례로 끝납니다.'));
+    if (p.want === 'max' && p.n > 1) warn.appendChild(li('대기열이 차면 등록한 만큼만 하고 멈춥니다.'));
     yes.textContent = `가공 ${p.n}회 등록`;
     return;
   }
@@ -140,7 +141,7 @@ const hms = (s) => (s >= 3600 ? `${Math.floor(s / 3600)}시간 ${Math.round((s %
 function drawAlterFacts(p) {
   $('facts').hidden = false;
   fact('가공', [el('b', '', `${fmt(p.n)}회`), ` → ${fmt(p.made_min)}개 이상`, ` (1회 ${p.per_work}개)`]);
-  const room = `${p.queued || 0}/7 대기 중${p.done ? ` · 다 된 ${p.done}건 먼저 수령` : ''}`;
+  const room = `${p.queued || 0}건 대기 중${p.done ? ` · 다 된 ${p.done}건 먼저 수령` : ''}`;
   fact('대기열', `${p.facility || '?'} · ${room}${p.seconds ? ` · 이 가공 ${p.n}건 약 ${hms(p.seconds * p.n)}(차례로)` : ''}`);
   if (p.uses && p.uses.length) {
     const mats = el('span', 'mats');

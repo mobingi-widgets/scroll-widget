@@ -63,7 +63,10 @@ STOP_TEXT = {
     "insufficient_facility_level": "시설 레벨 부족", "insufficient_transfer_cost": "수수료 재화(분해된 장비 부품) 부족",
     "ingredient_locked": "재료가 잠김", "not_available": "지금 할 수 없는 가공", "not_found": "레시피를 못 찾음",
 }
-QUEUE_MAX = 7                 # altering works one facility holds (measured 2026-09-18) - the 8th is refused (blocked)
+# A facility's queue holds 2-8 works by its level (the game's sheets, 2026-12-17), so whether it is full is the game's
+# word - Reason "queue_full" in get_alterable_items - never a count. This is only the most 최대 가공 asks for at once:
+# the order looks before each work and ends where the queue fills up.
+QUEUE_TOP = 8
 REASON_TEXT = {               # get_alterable_items / get_craftable_items Reason -> what the menu says
     "insufficient_facility_level": "시설 레벨 부족", "not_enough_ingredient": "재료 부족", "ingredient_locked": "재료가 잠김",
     "insufficient_transfer_cost": "수수료 재화(분해된 장비 부품) 부족 — 가방에 조금 두세요",
@@ -477,41 +480,63 @@ def read_queue(read):
     return out
 
 
-def queue_free(queue, facility):
-    """Room left at a facility once what is done is collected (the order collects it first) -> (free, next s)."""
+def full_facilities(entries, alter=None):
+    """The facilities whose queue the game calls full: {facility} - by the catalog's recipes (a row names no facility)."""
+    alter = catalog.alter_recipes() if alter is None else alter
+    out = set()
+    for name, r in alter.items():
+        e = alter_row(entries, r.get("work") or name)
+        if e is not None and e.get("Reason") == "queue_full" and r.get("facility"):
+            out.add(r["facility"])
+    return out
+
+
+def queue_state(queue, facility):
+    """(most works to ask for, full, next s) at a facility. The game counts what is done too, and the order collects
+    that first - so a full queue with something done is not full for an order."""
     q = (queue or {}).get(facility) or {}
-    return max(QUEUE_MAX - (q.get("n", 0) - q.get("done", 0)), 0), q.get("next")
+    done = q.get("done", 0)
+    return max(QUEUE_TOP - (q.get("n", 0) - done), 1), bool(q.get("full")) and not done, q.get("next")
+
+
+def full_text(nxt):
+    return "대기열 가득 — %s" % ("%d초 뒤 빔" % nxt if nxt is not None else "수령하면 빔")
 
 
 def alter_row(entries, name):
-    """The plain work's row of get_alterable_items: season 3 (2026-12-17) lists a bulk work under the same DisplayName
-    (강철괴 x3 and x50) - the smallest output is the plain one; on a tie the game's first."""
-    return min((e for e in entries if e.get("DisplayName") == name),
-               key=lambda e: e.get("ProducedPerWork") or 0, default=None)
+    """The row execute_altering goes by: the first of that name. Season 3 (2026-12-17) lists a bulk work (강철괴 x3, then
+    x50) or a second recipe (최상급 목재+) under the same DisplayName; with the first short of inputs and the second fine
+    the game refused (not_enough_ingredient, 2026-12-17) - it does not go on to the next."""
+    return next((e for e in entries if e.get("DisplayName") == name), None)
+
+
+def queue_full_now(read, work):
+    """Is the queue of this work's facility full? The game's own word, read now (free)."""
+    return (alter_row(rows(fresh(read)("get_alterable_items", work)), work) or {}).get("Reason") == "queue_full"
 
 
 def alter_offer(name, held, queue=None, alter=None):
     """What 가공 offers on a material row (None: no altering recipe known). held = bag + character storage + account
-    storage (altering takes from the storages itself). -> {kind, facility, per_work, inputs, known, free, next, n,
-    short, why} - n = works 최대 가공 may queue (None: inputs not measured - the game says yes or no, 1회 only)."""
+    storage (altering takes from the storages itself). -> {kind, facility, per_work, inputs, known, next, n,
+    short, why} - n = works 최대 가공 asks for (None: inputs not measured - the game says yes or no, 1회 only)."""
     alter = catalog.alter_recipes() if alter is None else alter
     r = alter.get(name)
     if not r:
         return None
     fac = r.get("facility")
-    free, nxt = queue_free(queue, fac)
+    most, full, nxt = queue_state(queue, fac)
     ins = {m: k for m, k in (r.get("inputs") or {}).items() if k}
     out = {"kind": "alter", "facility": fac, "per_work": r.get("per_work") or 3, "inputs": ins, "known": bool(ins),
-           "free": free, "next": nxt, "n": None, "short": None, "why": None, "work": r.get("work") or name}
+           "next": nxt, "n": None, "short": None, "why": None, "work": r.get("work") or name}
     if ins:
         n_mat = min(held.get(m, 0) // k for m, k in ins.items())
         m, k = min(ins.items(), key=lambda mk: held.get(mk[0], 0) // mk[1])
         out["short"] = {"name": m, "have": held.get(m, 0), "per": k}
-        out["n"] = min(n_mat, free)
+        out["n"] = 0 if full else min(n_mat, most)
         if not n_mat:
             out["why"] = "가공 불가 — 재료 부족 (%s %s/%s)" % (m, format(held.get(m, 0), ","), format(k, ","))
-    if not out["why"] and not free:
-        out["why"] = "대기열 가득 — %s" % ("%d초 뒤 빔" % nxt if nxt is not None else "수령하면 빔")
+    if not out["why"] and full:
+        out["why"] = full_text(nxt)
     return out
 
 
@@ -543,42 +568,42 @@ def _same_char(read, record, key, out):
 
 def plan_alter(item, key, record, want="one", read=None):
     """The 가공 card's numbers, read fresh (free reads). want: "one" | "max". -> {ok, why?, kind, item, work, key, char,
-    n, per_work, made_min, facility, free, queued, done, next, seconds, uses [...], known, wings, wings_est, bag, warn}"""
+    n, per_work, made_min, facility, queued, done, next, seconds, uses [...], known, wings, wings_est, bag, warn}"""
     read = read or game.call
     out = {"ok": False, "kind": "alter", "item": item, "key": key, "want": want}
     if not _same_char(read, record, key, out):
         return out
     r = catalog.alter_recipes().get(item) or {}
     work = r.get("work") or item
-    entry = alter_row(rows(read("get_alterable_items", work)), work)
+    entry = alter_row(rows(fresh(read)("get_alterable_items", work)), work)     # (queue_full must be now's)
     if entry is None:
         out["why"] = "가공 레시피가 안 보입니다 (시설·해금 확인)"
         return out
     stock = held(read)
     queue = read_queue(read)
     fac = r.get("facility") or next((f for f, q in queue.items() if work in q["works"]), None)
-    free, nxt = queue_free(queue, fac)
+    if fac in queue:
+        queue[fac]["full"] = entry.get("Reason") == "queue_full"
+    most, full, nxt = queue_state(queue, fac)
+    full = full or (entry.get("Reason") == "queue_full" and fac not in queue)
     ins = {m: k for m, k in (r.get("inputs") or {}).items() if k}
     if ins:
         n_mat = min(stock.get(m, 0) // k for m, k in ins.items())
     else:
         n_mat = 1 if entry.get("Alterable") else 0          # not measured: the game's yes / no, one work
-    n = min(1 if want == "one" else n_mat, n_mat, free)
+    n = 0 if full else min(1 if want == "one" else n_mat, n_mat, most)
     per_work = entry.get("ProducedPerWork") or r.get("per_work") or 3
     cur, cap = bag(read)
     balance = wings(read)
     q = queue.get(fac) or {}
     out.update({
-        "work": work, "n": n, "per_work": per_work, "made_min": n * per_work, "facility": fac, "free": free,
+        "work": work, "n": n, "per_work": per_work, "made_min": n * per_work, "facility": fac,
         "queued": q.get("n", 0) - q.get("done", 0), "done": q.get("done", 0), "next": nxt, "seconds": r.get("seconds"),
         "known": bool(ins), "uses": [{"name": m, "per_craft": k, "use": k * n, "held": stock.get(m, 0)} for m, k in ins.items()],
         "wings": balance, "wings_est": COST * n, "calls": n, "calls_known": True,
         "bag": {"cur": round(cur), "max": round(cap), "pct": round(100.0 * cur / cap, 1) if cap else None}, "warn": [],
     })
     reason = entry.get("Reason")
-    # queue_full (a Reason since 2026-12-17) counts the done works too, and those are collected first: our own count
-    # (free) decides - but with nothing to collect, the game's word stands
-    full = reason == "queue_full" and not q.get("done")
     if not entry.get("Alterable") and reason and reason not in ("not_enough_ingredient", "queue_full"):
         out["why"] = "가공 불가 — %s" % REASON_TEXT.get(reason, reason)       # the game's own reason first
     elif not n_mat:
@@ -590,8 +615,8 @@ def plan_alter(item, key, record, want="one", read=None):
             out["why"] = "가공 불가 — 재료 부족 (%s)" % ", ".join("%s %s/%s" % (x["DisplayName"], x.get("Owned", 0), x.get("Required", 0)) for x in miss)
         else:
             out["why"] = "가공 불가 — 재료 부족"
-    elif full or not free:
-        out["why"] = "대기열 가득 — %s" % ("%d초 뒤 빔" % nxt if nxt is not None else "수령하면 빔")
+    elif full:
+        out["why"] = full_text(nxt)
     elif cap and cur >= cap:
         out["why"] = "가방이 가득 찼습니다 — 정리한 뒤 다시"
     elif balance is not None and balance < COST * max(n, 1):
@@ -684,6 +709,9 @@ class AlterOrder(Order):
                 if cap and cur >= cap:
                     stop = "bag_full"
                     break
+                if queue_full_now(self.read, work):
+                    stop = "queue_full"                        # (asked before each work: a refused call may cost wings)
+                    break
                 before_w = wings(fresh(self.read))
                 tries += 1
                 body = self.act("execute_altering", {"displayName": work}, consent=self.consent)
@@ -703,8 +731,7 @@ class AlterOrder(Order):
                     stop = "stopped_by_user"
                     break
                 if err == "blocked":
-                    free, _ = queue_free(read_queue(self.read), fac)
-                    if not free:
+                    if queue_full_now(self.read, work):
                         stop = "queue_full"                    # the queue's own ceiling - not a window to close
                         break
                     stop = self._blocked(kind, before_w, started != before, blocked_since)
@@ -739,9 +766,12 @@ class AlterOrder(Order):
             text += " · 완료 %d건 수령" % collected
         if spent is not None:
             text += " · %s %s" % (WING, format(spent, ","))
-        if started < target:
+        filled = p.get("want") == "max" and stop == "queue_full" and started > 0     # 최대: as many as the queue took
+        if filled:
+            text = "가공 등록 · " + text + " · " + reason
+        elif started < target:
             text = "가공 멈춤 · " + text + " / %d회%s" % (target, (" · " + reason) if reason else "")
         else:
             text = "가공 등록 · " + text
         return self._say("done", runs=started, made=started * (p.get("per_work") or 3), floor=True, spent=spent, stop=stop,
-                         ok=started >= target, reason=reason, collected=collected, text=text)
+                         ok=started >= target or filled, reason=reason, collected=collected, text=text)

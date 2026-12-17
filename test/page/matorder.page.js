@@ -16,11 +16,11 @@ const t = require('../lib/check')();
 const out = OUTDIR('matorder');
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
-const ALT = { kind: 'alter', facility: '금속 가공 시설', per_work: 3, inputs: { 철괴: 3, 석탄: 4 }, known: true, free: 7, next: null, n: 6,
+const ALT = { kind: 'alter', facility: '금속 가공 시설', per_work: 3, inputs: { 철괴: 3, 석탄: 4 }, known: true, next: null, n: 6,
   short: { name: '철괴', have: 18, per: 3 }, why: null, work: '강철괴' };
 const KIT = { kind: 'craft', per: 1, possible: 9, made: 9, calls: 1, calls_known: false, short: { name: '돌멩이', have: 95, per: 10 }, why: null };
 const PLAN_ALTER = { ok: true, kind: 'alter', item: '강철괴', key: '1030|궁수', char: '시험', work: '강철괴', n: 6, per_work: 3, made_min: 18, facility: '금속 가공 시설',
-  free: 5, queued: 2, done: 1, next: 120, seconds: 300, known: true, calls: 6, calls_known: true,
+  queued: 2, done: 1, next: 120, seconds: 300, known: true, calls: 6, calls_known: true,
   uses: [{ name: '철괴', per_craft: 3, use: 18, held: 18 }, { name: '석탄', per_craft: 4, use: 24, held: 100 }],
   wings: 1234, wings_est: 30, bag: { cur: 512, max: 1030, pct: 49.7 }, warn: [] };
 const PLAN_KIT = { ok: true, kind: 'craft', what: 'mat-craft', item: '전문 캠프파이어 키트', key: '1030|궁수', char: '시험', crafts: 9, need_crafts: 9, possible: 9, per: 1,
@@ -42,13 +42,13 @@ app.whenReady().then(async () => {
     t.check('가공: 1회 −5 and 최대 가공 6회 −30, the wing before each, enabled; nothing agreed: the consent first',
       pick(m, 'mat-alter-one').value === '−5' && pick(m, 'mat-alter-max').label === '최대 가공 6회' && pick(m, 'mat-alter-max').value === '−30'
       && pick(m, 'mat-alter-one').icon === 'wing' && !pick(m, 'mat-alter-max').disabled && /동의부터/.test(pick(m, 'mat-alter-one').tip), JSON.stringify(m));
-    t.check('...최대\'s tip: what bounds it (철괴 18 ÷ 3) and the queue\'s room', /철괴 18 ÷ 3/.test(pick(m, 'mat-alter-max').tip) && /대기열 빈자리 7/.test(pick(m, 'mat-alter-max').tip), pick(m, 'mat-alter-max').tip);
+    t.check('...최대\'s tip: what bounds it (철괴 18 ÷ 3) and that a full queue ends it', /철괴 18 ÷ 3/.test(pick(m, 'mat-alter-max').tip) && /대기열이 차면 멈춤/.test(pick(m, 'mat-alter-max').tip), pick(m, 'mat-alter-max').tip);
     fs.writeFileSync(path.join(out, 'menu-alter.png'), await ctx.shot({ items: m, zoom: 1 }));
     m = lib.matMenu({ ...base, name: '강철괴', offers: { alter: { ...ALT, n: 0, why: '가공 불가 — 재료 부족 (철괴 2/3)' } } });
     t.check('가공: not one work\'s inputs -> both greyed, the reason (철괴 2/3)', pick(m, 'mat-alter-one').disabled && pick(m, 'mat-alter-max').disabled
       && pick(m, 'mat-alter-one').tip === '가공 불가 — 재료 부족 (철괴 2/3)');
     fs.writeFileSync(path.join(out, 'menu-alter-short.png'), await ctx.shot({ items: m, zoom: 1 }));
-    m = lib.matMenu({ ...base, name: '강철괴', offers: { alter: { ...ALT, n: 0, free: 0, why: '대기열 가득 — 95초 뒤 빔' } } });
+    m = lib.matMenu({ ...base, name: '강철괴', offers: { alter: { ...ALT, n: 0, why: '대기열 가득 — 95초 뒤 빔' } } });
     t.check('가공: the queue full -> greyed 대기열 가득 — 95초 뒤 빔', pick(m, 'mat-alter-one').disabled && pick(m, 'mat-alter-one').tip === '대기열 가득 — 95초 뒤 빔');
     fs.writeFileSync(path.join(out, 'menu-alter-full.png'), await ctx.shot({ items: m, zoom: 1 }));
     m = lib.matMenu({ ...base, name: '전문 캠프파이어 키트', offers: { craft: KIT }, consents: { craft: { edition: lib.KINDS.craft.edition } } });
@@ -95,8 +95,8 @@ app.whenReady().then(async () => {
     t.check('최대 가공, crafting agreed but not altering -> altering\'s own consent card', !!card() && fed.length === 0
       && await js("document.getElementById('title').textContent") === '정령의 날개 소모 기능 동의 — 가공');
     const txt = await js("[...document.querySelectorAll('#warn li')].map((e) => e.textContent)");
-    t.check('...its lines: the connector, altering only, 5 a work (−5×N), the queue (7, collected first), the card, the walk, the AI-run check, kept / 가공 철회',
-      txt.length === 8 && /가공을 가공 시설 대기열에/.test(txt[0]) && /가공에만 해당/.test(txt[1]) && /−5×N/.test(txt[2]) && /대기열은 7건/.test(txt[3]) && /먼저 수령/.test(txt[3]) && /가공 철회/.test(txt[7]), JSON.stringify(txt));
+    t.check('...its lines: the connector, altering only, 5 a work (−5×N), the queue (one by one, collected first), the card, the walk, the AI-run check, kept / 가공 철회',
+      txt.length === 8 && /가공을 가공 시설 대기열에/.test(txt[0]) && /가공에만 해당/.test(txt[1]) && /−5×N/.test(txt[2]) && /시설마다 대기열에서 한 건씩/.test(txt[3]) && !/7건/.test(txt[3]) && /먼저 수령/.test(txt[3]) && /가공 철회/.test(txt[7]), JSON.stringify(txt));
     fs.writeFileSync(path.join(out, 'consent-alter.png'), (await card().webContents.capturePage()).toPNG());
     await js("document.getElementById('yes').click()");
     await wait(300);
@@ -107,8 +107,8 @@ app.whenReady().then(async () => {
     ui.onFeed({ type: 'order-plan', seq: ask.seq, plan: PLAN_ALTER });
     await wait(400);
     const facts = await js("[...document.querySelectorAll('#facts .k')].map((e) => e.textContent + '=' + e.nextElementSibling.textContent)");
-    t.check('the 가공 card: 6회 → 18개 이상, the queue (2/7 · 1 done collected first · about 30분), the inputs, wings 30, the bag; 가공 6회 등록',
-      /가공=6회 → 18개 이상/.test(facts.join('|')) && /대기열=금속 가공 시설 · 2\/7 대기 중 · 다 된 1건 먼저 수령/.test(facts.join('|')) && /약 30분/.test(facts.join('|'))
+    t.check('the 가공 card: 6회 → 18개 이상, the queue (2 waiting · 1 done collected first · about 30분), the inputs, wings 30, the bag; 가공 6회 등록',
+      /가공=6회 → 18개 이상/.test(facts.join('|')) && /대기열=금속 가공 시설 · 2건 대기 중 · 다 된 1건 먼저 수령/.test(facts.join('|')) && /약 30분/.test(facts.join('|'))
       && /재료=철괴 18 \/ 보유 18/.test(facts.join('|')) && /정령의 날개=예상 30/.test(facts.join('|')) && await js("document.getElementById('yes').textContent") === '가공 6회 등록', JSON.stringify(facts));
     fs.writeFileSync(path.join(out, 'confirm-alter.png'), (await card().webContents.capturePage()).toPNG());
     fed.length = 0;

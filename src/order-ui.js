@@ -107,7 +107,7 @@ function matMenu(s) {
       tip: w || [`${a.facility || '가공 시설'} 대기열에 1건 · ${a.per_work}개 이상`, a.known ? '' : '투입 재료 미측정 — 게임이 된다고 하면', first('alter')].filter(Boolean).join(' · ') });
     if (a.known) {
       items.push({ type: 'item', id: 'mat-alter-max', icon: 'wing', label: a.n ? `최대 가공 ${fmt(a.n)}회` : '최대 가공', value: `−${COST * Math.max(a.n || 0, 1)}`,
-        disabled: !!w || !a.n, tip: w || [`재료로 ${a.short ? `${a.short.name} ${fmt(a.short.have)} ÷ ${a.short.per}` : ''} · 대기열 빈자리 ${a.free}`,
+        disabled: !!w || !a.n, tip: w || [`재료로 ${a.short ? `${a.short.name} ${fmt(a.short.have)} ÷ ${a.short.per}` : ''} · 대기열이 차면 멈춤`,
           `${fmt(a.n * a.per_work)}개 이상 · 호출마다 날개 ${COST}`, first('alter')].join(' · ') });
     }
   }

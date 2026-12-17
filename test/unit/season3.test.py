@@ -2,8 +2,8 @@
 - the life skills' top level is 40 (catalog.json, the program's own file: an update replaces it)
 - ExpTracker: a skill that was at the old top (Level 37, no Exp) and now reads Exp 30342 / 30342 counts from there,
   and its first level up is the new Exp only
-- the same DisplayName twice in get_alterable_items (강철괴 x3 and the bulk x50, in either order): the plain work's row,
-  in plan_alter and in feed.read_recipes
+- the same DisplayName twice in get_alterable_items (강철괴 x3 then the bulk x50, 최상급 목재+ with two recipes): the first
+  row, the one execute_altering goes by (seen 2026-12-17), in plan_alter and in feed.read_recipes
 - Reason "queue_full": never shown as the raw code; the done works, collected first, still make room
 """
 import json
@@ -86,18 +86,19 @@ def plan(entries, works=()):
     return orders.plan_alter("강철괴", KEY, REC, "one", read=reader(entries, works))
 
 
-for label, entries in (("plain first", [row(3), row(50)]), ("bulk first", [row(50), row(3)])):
-    p = plan(entries)
-    check(f"plan_alter, {label}: the plain work (3 each)", p["ok"] and p["per_work"] == 3 and p["made_min"] == 3, json.dumps(p, ensure_ascii=False))
-p = plan([row(50, False, "insufficient_facility_level"), row(3)])
+p = plan([row(3), row(50)])
+check("plan_alter: the first row, the plain work (3 each)", p["ok"] and p["per_work"] == 3 and p["made_min"] == 3, json.dumps(p, ensure_ascii=False))
+p = plan([row(3), row(50, False, "insufficient_facility_level")])
 check("...a bulk work the facility cannot do does not stop the plain one", p["ok"], p.get("why") or "")
+p = plan([row(3, False, "insufficient_facility_level"), row(3)])
+check("...the first cannot, a second of the same output can: refused, as the game does", not p["ok"], p.get("why") or "")
 check("alter_row: no exact name -> None", orders.alter_row([row(3)], "철괴") is None)
 
 item = feed.ALL_ITEMS[0]
 real = feed.call
 feed.call = lambda cmd, body=None, **_: {"items": [] if cmd == "get_craftable_items" else [
-    {"DisplayName": body, "ProducedPerWork": 50, "MissingIngredients": [{"DisplayName": "철괴", "Required": 45}]},
-    {"DisplayName": body, "ProducedPerWork": 3, "MissingIngredients": [{"DisplayName": "철괴", "Required": 3}]}]}
+    {"DisplayName": body, "ProducedPerWork": 3, "MissingIngredients": [{"DisplayName": "철괴", "Required": 3}]},
+    {"DisplayName": body, "ProducedPerWork": 50, "MissingIngredients": [{"DisplayName": "철괴", "Required": 45}]}]}
 try:
     r = feed.read_recipes()[item]
 finally:
@@ -112,8 +113,19 @@ p = plan(FULL, [wait] * 8)
 check("queue_full, 8 waiting: 대기열 가득 — 60초 뒤 빔", not p["ok"] and p["why"] == "대기열 가득 — 60초 뒤 빔", p.get("why") or "")
 p = plan(FULL, [wait] * 5 + [done] * 3)
 check("queue_full with 3 done: those are collected first, so it can be ordered", p["ok"] and p["done"] == 3, p.get("why") or "")
-p = plan(FULL, [wait] * 6)
-check("queue_full, nothing to collect, fewer than our count: the game's word stands", not p["ok"] and p["why"].startswith("대기열 가득"), p.get("why") or "")
+p = plan(FULL, [wait] * 2)
+check("queue_full with 2 waiting (a low-level facility): full", not p["ok"] and p["why"].startswith("대기열 가득"), p.get("why") or "")
+p = plan([row(3), row(50)], [wait] * 7)
+check("7 waiting, not called full (level 7 holds 8): can be ordered", p["ok"] and p["n"] == 1, p.get("why") or "")
+
+# the feed's own look at the queue: works + the game's word, in one go
+feed.call = lambda cmd, body=None, **_: {"works": [wait] * 2} if cmd == "get_altering_works" else {"items": FULL}
+try:
+    feed.read_works()
+finally:
+    feed.call = real
+check("read_works: the facility is marked full, the menu greys it", feed.QUEUE[FAC]["full"]
+      and orders.alter_offer("강철괴", {"철괴": 300, "석탄": 1000}, feed.QUEUE)["why"] == "대기열 가득 — 60초 뒤 빔", json.dumps(feed.QUEUE, ensure_ascii=False))
 
 print(f"{n} checks")
 print("ALL OK" if ok else "FAILED")

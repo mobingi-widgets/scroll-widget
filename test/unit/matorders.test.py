@@ -1,12 +1,13 @@
 """A material row's right-click (user 2026-11-29): 가공 1회 / 최대 N회 and a shared product's 제작 1회 / 최대 N - no game,
 nothing written to the user's data:
 - game.order(): altering only with altering's own consent (crafting's does not open it), stop_action with any
-- alter_offer / craft_offer (no game calls): N = what the inputs allow, bounded by the facility's queue (7 less what
-  waits there, the done ones collected first); greyed with the material (돌멩이 12/90) or the queue (n초 뒤 빔)
+- alter_offer / craft_offer (no game calls): N = what the inputs allow, 8 waiting at most; greyed with the material
+  (돌멩이 12/90) or a queue the game called full (Reason queue_full - its size goes by the facility's level) (n초 뒤 빔)
 - plan_alter / plan_mat_craft (free reads): the game's own reason first (시설 레벨 · 수수료 재화), then the
   materials, the queue, the bag, the wings; a recipe whose inputs were never measured: the game's yes, 1회 only
 - AlterOrder on a stand-in game: what is done is collected first (free), then one execute_altering per work;
-  counted by "started" or the inputs gone; blocked with the queue full = stop (not a window); the AI-run check waits
+  counted by "started" or the inputs gone; the queue is looked at before each work - full = stop, no refused call
+  (a 2-work queue as well as an 8-work one); blocked with the queue full = stop too; the AI-run check waits
 """
 import json
 import os
@@ -64,11 +65,17 @@ FAC = steel["facility"]
 held = {"철괴": 18, "석탄": 100}
 o = orders.alter_offer("강철괴", held, {})
 check("alter offer: 철괴 18 / 3 and 석탄 100 / 4 -> 최대 6 (the inputs bound it), empty queue",
-      o["n"] == 6 and o["free"] == orders.QUEUE_MAX and not o["why"] and o["known"], json.dumps(o, ensure_ascii=False))
+      o["n"] == 6 and not o["why"] and o["known"], json.dumps(o, ensure_ascii=False))
 o = orders.alter_offer("강철괴", {"철괴": 300, "석탄": 1000}, {FAC: {"n": 5, "done": 1, "next": 40}})
-check("...lots of inputs, 5 queued there (1 done - collected first): 최대 = 7 - 4 = 3", o["n"] == 3 and o["free"] == 3, json.dumps(o, ensure_ascii=False))
+check("...lots of inputs, 5 queued there (1 done - collected first): 최대 = 8 - 4 = 4", o["n"] == 4 and not o["why"], json.dumps(o, ensure_ascii=False))
 o = orders.alter_offer("강철괴", {"철괴": 300, "석탄": 1000}, {FAC: {"n": 7, "done": 0, "next": 95}})
-check("...the queue full -> greyed 대기열 가득 — 95초 뒤 빔", o["n"] == 0 and o["why"] == "대기열 가득 — 95초 뒤 빔", o["why"])
+check("...7 waiting, the game does not call it full -> still offered", o["n"] == 1 and not o["why"], json.dumps(o, ensure_ascii=False))
+o = orders.alter_offer("강철괴", {"철괴": 300, "석탄": 1000}, {FAC: {"n": 4, "done": 1, "next": 95, "full": True}})
+check("...full with one done (collected first) -> offered", o["n"] >= 1 and not o["why"], json.dumps(o, ensure_ascii=False))
+FULL_ROWS = [{"DisplayName": "강철괴", "Reason": "queue_full"}, {"DisplayName": "옷감", "Reason": "not_enough_ingredient"}]
+check("full_facilities: by the rows the game calls queue_full", orders.full_facilities(FULL_ROWS) == {FAC}, str(orders.full_facilities(FULL_ROWS)))
+o = orders.alter_offer("강철괴", {"철괴": 300, "석탄": 1000}, {FAC: {"n": 2, "done": 0, "next": 95, "full": True}})
+check("...a queue of 2 the game calls full -> greyed 대기열 가득 — 95초 뒤 빔", o["n"] == 0 and o["why"] == "대기열 가득 — 95초 뒤 빔", o["why"])
 o = orders.alter_offer("강철괴", {"철괴": 2, "석탄": 100}, {})
 check("...not one work's inputs -> greyed 가공 불가 — 재료 부족 (철괴 2/3)", o["n"] == 0 and o["why"] == "가공 불가 — 재료 부족 (철괴 2/3)", o["why"])
 check("...a material with no altering recipe -> nothing offered", orders.alter_offer("석탄", held, {}) is None)
@@ -84,10 +91,10 @@ KEY = "1030|장궁병"
 
 
 class Fake:
-    def __init__(self, stock=None, works=None, alterable=True, reason=None, bag=(500, 1030), wings=1000):
+    def __init__(self, stock=None, works=None, alterable=True, reason=None, bag=(500, 1030), wings=1000, room=7):
         self.stock = dict(stock if stock is not None else {"철괴": 30, "석탄": 100})
         self.works = list(works or [])          # [{DisplayName, FacilityName, IsCompleted, RemainingSeconds}]
-        self.alterable, self.reason = alterable, reason
+        self.alterable, self.reason, self.room = alterable, reason, room
         self.bag, self.wings = list(bag), wings
         self.calls, self.script = [], []
 
@@ -101,7 +108,9 @@ class Fake:
         if cmd == "get_my_info":
             return {"Vitals": {"InventoryWeightMax": 1030}, "EnabledCombatJobDisplayName": "장궁병", "CombatScore": 1}
         if cmd == "get_alterable_items":
-            return {"items": [{"DisplayName": "강철괴", "Alterable": self.alterable, "ProducedPerWork": 3, "Reason": self.reason,
+            full = len(self.works) >= self.room
+            return {"items": [{"DisplayName": "강철괴", "Alterable": self.alterable and not full, "ProducedPerWork": 3,
+                               "Reason": "queue_full" if full else self.reason,
                                "MissingIngredients": []}]}
         if cmd == "get_altering_works":
             return {"completedCount": sum(1 for w in self.works if w.get("IsCompleted")), "works": self.works}
@@ -136,8 +145,8 @@ def record():
 ws.save(record(), "test")
 f = Fake()
 p = orders.plan_alter("강철괴", KEY, record(), "max", read=f.read)
-check("plan_alter max: inputs for 10, the queue holds 7 -> 7 works, 21 made at least, wings 35, the inputs it uses", p["ok"] and p["n"] == 7 and p["made_min"] == 21
-      and p["wings_est"] == 35 and {u["name"]: u["use"] for u in p["uses"]} == {"철괴": 21, "석탄": 28}, json.dumps(p, ensure_ascii=False))
+check("plan_alter max: inputs for 10 -> 8 works at most, 24 made at least, wings 40, the inputs it uses", p["ok"] and p["n"] == 8 and p["made_min"] == 24
+      and p["wings_est"] == 40 and {u["name"]: u["use"] for u in p["uses"]} == {"철괴": 24, "석탄": 32}, json.dumps(p, ensure_ascii=False))
 p = orders.plan_alter("강철괴", KEY, record(), "one", read=f.read)
 check("plan_alter one: 1 work", p["ok"] and p["n"] == 1 and p["wings_est"] == 5)
 check("...sends nothing that acts", not f.calls)
@@ -147,7 +156,7 @@ p = orders.plan_alter("강철괴", KEY, record(), "max", read=Fake(works=[{"Disp
 check("plan_alter: the queue full -> not ok, 대기열 가득 — 60초 뒤 빔", not p["ok"] and p["why"] == "대기열 가득 — 60초 뒤 빔", p.get("why"))
 p = orders.plan_alter("강철괴", KEY, record(), "max", read=Fake(stock={"철괴": 300, "석탄": 1000},
                       works=[{"DisplayName": "강철괴", "FacilityName": FAC, "RemainingSeconds": 60}] * 3 + [{"DisplayName": "강철괴", "FacilityName": FAC, "IsCompleted": True}] * 2).read)
-check("plan_alter: 5 queued, 2 done -> room 4 (done ones collected first)", p["ok"] and p["n"] == 4 and p["done"] == 2, json.dumps(p, ensure_ascii=False))
+check("plan_alter: 5 queued, 2 done -> 5 at most (done ones collected first)", p["ok"] and p["n"] == 5 and p["done"] == 2, json.dumps(p, ensure_ascii=False))
 p = orders.plan_mat_craft("전문 캠프파이어 키트", KEY, record(), "max", read=Fake(stock={"나뭇가지": 100, "돌멩이": 95}).read)
 check("plan_mat_craft max: 9 crafts (돌멩이 95/10), shown as stock (visible)", p["ok"] and p["crafts"] == 9 and p["visible"] and p["made_min"] == 9, json.dumps(p, ensure_ascii=False))
 p = orders.plan_mat_craft("전문 캠프파이어 키트", KEY, record(), "one", read=Fake(stock={"나뭇가지": 100, "돌멩이": 5}).read)
@@ -166,9 +175,17 @@ def run(f, want="max", consent=ALTER):
 
 f = Fake(works=[{"DisplayName": "강철괴", "FacilityName": FAC, "IsCompleted": True, "RemainingSeconds": 0}])
 p, d = run(f)
-check("run: what is done collected first (free), then 7 works queued one call each (the queue's room); wings measured (35)",
+check("run 최대: what is done collected first (free), then one call each until the queue fills (7); full is its end, not a failure; wings measured (35)",
       f.calls[0] == ("complete_altering_work", {"displayName": "강철괴"}) and sum(1 for c, _ in f.calls if c == "execute_altering") == 7
-      and d["ok"] and d["runs"] == 7 and d["spent"] == 35 and d["collected"] == 1 and "완료 1건 수령" in d["text"], json.dumps(d, ensure_ascii=False))
+      and d["ok"] and d["runs"] == 7 and d["spent"] == 35 and d["collected"] == 1 and "완료 1건 수령" in d["text"]
+      and d["text"].startswith("가공 등록 · ") and d["text"].endswith("가공 대기열이 가득 참"), json.dumps(d, ensure_ascii=False))
+f = Fake(room=2)
+p, d = run(f)
+check("run 최대 at a queue of 2: 2 works, no refused call (wings 10)", d["ok"] and d["runs"] == 2 and d["spent"] == 10
+      and sum(1 for c, _ in f.calls if c == "execute_altering") == 2, json.dumps(d, ensure_ascii=False))
+f = Fake(room=8, stock={"철괴": 300, "석탄": 1000})
+p, d = run(f)
+check("run 최대 at a queue of 8: all 8", d["ok"] and d["runs"] == 8 and d["stop"] is None, json.dumps(d, ensure_ascii=False))
 f = Fake(stock={"철괴": 300, "석탄": 1000})
 f.script = [lambda g, b: g.queue_one(), lambda g, b: {"error": "blocked", "kind": "continuous_run_limit"}, lambda g, b: g.queue_one()]
 p, d = run(f, "one")
@@ -189,7 +206,7 @@ f = Fake()
 f.script = [lambda g, b: g.queue_one(), fill]
 p, d = run(f)
 check("run: blocked with the facility's queue full (someone queued meanwhile) -> stop 대기열 가득, not a wait",
-      not d["ok"] and d["stop"] == "queue_full" and d["runs"] == 1, json.dumps(d, ensure_ascii=False))
+      d["stop"] == "queue_full" and d["runs"] == 1 and d["text"].endswith("가공 대기열이 가득 참"), json.dumps(d, ensure_ascii=False))
 f = Fake()
 f.script = [lambda g, b: (g.stock.__setitem__("철괴", g.stock["철괴"] - 3), g.stock.__setitem__("석탄", g.stock["석탄"] - 4),
                           {"error": "blocked", "kind": "loading"})[2], lambda g, b: {"error": "not_enough_ingredient"}]

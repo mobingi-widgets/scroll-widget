@@ -469,6 +469,9 @@ def read_works():
     works = rows(call("get_altering_works", log=False))
     QUEUE.clear()                     # per facility, for a material row's 가공 (its queue's room) - the same read
     QUEUE.update(orders.read_queue(lambda *a, **k: {"works": works}))
+    if QUEUE:                         # which queues are full: the game's word (Reason queue_full), not a count
+        for f in orders.full_facilities(rows(call("get_alterable_items", log=False, fresh=True))):
+            QUEUE.setdefault(f, {"n": 0, "done": 0, "next": None, "works": [], "done_works": []})["full"] = True
     for w in works:
         product = catalog.product_of_work(w.get("DisplayName") or "")
         out[product] = out.get(product, 0) + ((alter.get(product) or {}).get("per_work") or 3)
