@@ -19,7 +19,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 const ALT = { kind: 'alter', facility: '금속 가공 시설', per_work: 3, inputs: { 철괴: 3, 석탄: 4 }, known: true, next: null, n: 6,
   short: { name: '철괴', have: 18, per: 3 }, why: null, work: '강철괴' };
 const KIT = { kind: 'craft', per: 1, possible: 9, made: 9, calls: 1, calls_known: false, short: { name: '돌멩이', have: 95, per: 10 }, why: null };
-const PLAN_ALTER = { ok: true, kind: 'alter', item: '강철괴', key: '1030|궁수', char: '시험', work: '강철괴', n: 6, per_work: 3, made_min: 18, facility: '금속 가공 시설',
+const PLAN_ALTER = { ok: true, kind: 'alter', want: 'max', item: '강철괴', key: '1030|궁수', char: '시험', work: '강철괴', n: 6, per_work: 3, made_min: 18, facility: '금속 가공 시설',
   queued: 2, done: 1, next: 120, seconds: 300, known: true, calls: 6, calls_known: true,
   uses: [{ name: '철괴', per_craft: 3, use: 18, held: 18 }, { name: '석탄', per_craft: 4, use: 24, held: 100 }],
   wings: 1234, wings_est: 30, bag: { cur: 512, max: 1030, pct: 49.7 }, warn: [] };
@@ -110,6 +110,7 @@ app.whenReady().then(async () => {
     t.check('the 가공 card: 6회 → 18개 이상, the queue (2 waiting · 1 done collected first · about 30분), the inputs, wings 30, the bag; 가공 6회 등록',
       /가공=6회 → 18개 이상/.test(facts.join('|')) && /대기열=금속 가공 시설 · 2건 대기 중 · 다 된 1건 먼저 수령/.test(facts.join('|')) && /약 30분/.test(facts.join('|'))
       && /재료=철괴 18 \/ 보유 18/.test(facts.join('|')) && /정령의 날개=예상 30/.test(facts.join('|')) && await js("document.getElementById('yes').textContent") === '가공 6회 등록', JSON.stringify(facts));
+    t.check('...최대: a line says it ends where the queue fills', (await js("document.getElementById('warn').textContent")).includes('대기열이 차면 등록한 만큼만 하고 멈춥니다.'));
     fs.writeFileSync(path.join(out, 'confirm-alter.png'), (await card().webContents.capturePage()).toPNG());
     fed.length = 0;
     await js("document.getElementById('yes').click()");
