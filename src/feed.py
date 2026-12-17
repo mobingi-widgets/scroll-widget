@@ -129,7 +129,7 @@ def refresh_catalog():
     NOT_STORABLE = c.get("not_storable", {})
     ACCOUNT = c.get("account_location", "account_storage")
     BYPRODUCT = c.get("byproducts", {})
-    TOP_LEVEL = c.get("top_level", 37)
+    TOP_LEVEL = c.get("top_level", 40)
     DEFAULT_GOAL = {n: it.get("goal") or c.get("default_goal", 6) for n, it in c["items"].items()}
     # account-storable products are consumables and show in get_items; equipment never
     # does, so its count is unknown off the tracker
@@ -176,8 +176,7 @@ def read_recipes():
                       if e.get("DisplayName") == item), None)
         if entry is None:
             kind = "alter"
-            entry = next((e for e in rows(call("get_alterable_items", item, log=False))
-                          if e.get("DisplayName") == item), None)
+            entry = orders.alter_row(rows(call("get_alterable_items", item, log=False)), item)
         if entry is None:
             out[item] = None
             continue
@@ -411,7 +410,11 @@ class ExpTracker:
                 self.dirty = True
                 continue
             if level == rec["level"]:
-                if exp is not None and rec["exp"] is not None and exp != rec["exp"]:
+                if exp is not None and rec["exp"] is None:
+                    # a top level gives no Exp; the season raised the top (37 -> 40, 2026-12-17): count from here
+                    rec["exp"] = exp
+                    self.dirty = True
+                elif exp is not None and exp != rec["exp"]:
                     rec["gain"] += max(exp - rec["exp"], 0)
                     rec["exp"] = exp
                     self.dirty = True

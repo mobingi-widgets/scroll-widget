@@ -6,7 +6,7 @@
  "scrolls_per_week": 3,
  "quests_per_item": 1,
  "default_goal": 6,
- "top_level": 37,
+ "top_level": 40,
  "account_location": "account_storage",
  "route": [
   "티르코네일",

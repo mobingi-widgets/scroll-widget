@@ -483,6 +483,13 @@ def queue_free(queue, facility):
     return max(QUEUE_MAX - (q.get("n", 0) - q.get("done", 0)), 0), q.get("next")
 
 
+def alter_row(entries, name):
+    """The plain work's row of get_alterable_items: season 3 (2026-12-17) lists a bulk work under the same DisplayName
+    (강철괴 x3 and x50) - the smallest output is the plain one; on a tie the game's first."""
+    return min((e for e in entries if e.get("DisplayName") == name),
+               key=lambda e: e.get("ProducedPerWork") or 0, default=None)
+
+
 def alter_offer(name, held, queue=None, alter=None):
     """What 가공 offers on a material row (None: no altering recipe known). held = bag + character storage + account
     storage (altering takes from the storages itself). -> {kind, facility, per_work, inputs, known, free, next, n,
@@ -543,7 +550,7 @@ def plan_alter(item, key, record, want="one", read=None):
         return out
     r = catalog.alter_recipes().get(item) or {}
     work = r.get("work") or item
-    entry = next((e for e in rows(read("get_alterable_items", work)) if e.get("DisplayName") == work), None)
+    entry = alter_row(rows(read("get_alterable_items", work)), work)
     if entry is None:
         out["why"] = "가공 레시피가 안 보입니다 (시설·해금 확인)"
         return out
@@ -569,7 +576,10 @@ def plan_alter(item, key, record, want="one", read=None):
         "bag": {"cur": round(cur), "max": round(cap), "pct": round(100.0 * cur / cap, 1) if cap else None}, "warn": [],
     })
     reason = entry.get("Reason")
-    if not entry.get("Alterable") and reason and reason != "not_enough_ingredient":
+    # queue_full (a Reason since 2026-12-17) counts the done works too, and those are collected first: our own count
+    # (free) decides - but with nothing to collect, the game's word stands
+    full = reason == "queue_full" and not q.get("done")
+    if not entry.get("Alterable") and reason and reason not in ("not_enough_ingredient", "queue_full"):
         out["why"] = "가공 불가 — %s" % REASON_TEXT.get(reason, reason)       # the game's own reason first
     elif not n_mat:
         miss = [m for m in game.ingredients(entry) if m.get("DisplayName")]
@@ -580,7 +590,7 @@ def plan_alter(item, key, record, want="one", read=None):
             out["why"] = "가공 불가 — 재료 부족 (%s)" % ", ".join("%s %s/%s" % (x["DisplayName"], x.get("Owned", 0), x.get("Required", 0)) for x in miss)
         else:
             out["why"] = "가공 불가 — 재료 부족"
-    elif not free:
+    elif full or not free:
         out["why"] = "대기열 가득 — %s" % ("%d초 뒤 빔" % nxt if nxt is not None else "수령하면 빔")
     elif cap and cur >= cap:
         out["why"] = "가방이 가득 찼습니다 — 정리한 뒤 다시"

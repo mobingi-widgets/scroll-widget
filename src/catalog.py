@@ -13,7 +13,7 @@ owns this file; other tools read it (tools/tasks/scrolls.py does). Change it wit
      "format": 1, "scroll_prefix": "제작 스크롤: ", "quest_suffix": " 만들기",
      "scrolls_per_week": 3,            # scrolls of one kind a character buys per week
      "quests_per_item": 1,             # board quests those scrolls make (3 scrolls merge into 1)
-     "default_goal": 6, "top_level": 37, "account_location": "account_storage",
+     "default_goal": 6, "top_level": 40, "account_location": "account_storage",
      "route": [towns in walking order], "towns": {town: abbreviation},
      "skills": {skill: {"abbr": "대장", "icon": "blacksmith"}},       # icon = icons/<icon>.png
      "items": {item: {"skill", "town", "goal", "shared"}},          # in display order
